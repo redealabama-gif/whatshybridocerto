@@ -18,7 +18,11 @@
   --error: #ef4444;
   --text: #ffffff;
   --text-muted: #94a3b8;
-  --text-dim: #64748b;
+  /* #64748b dava 4,35:1 sobre o fundo (rgb(3,0,20)) — abaixo dos 4,5:1
+     que a norma pede para texto normal, em 16 elementos da home.
+     #6b7a90 e o menor passo que cruza o limite: 4,75:1. Continua lendo
+     como texto apagado; a diferenca nao se ve lado a lado. */
+  --text-dim: #6b7a90;
   --border: rgba(255, 255, 255, 0.1);
   --border-hover: rgba(0, 255, 255, 0.3);
 
