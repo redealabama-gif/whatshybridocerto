@@ -17,22 +17,29 @@ class BaseProvider {
     this.models = [];
     this.defaultModel = null;
     this.maxRetries = config.maxRetries || 3;
-    // Timeout por chamada ao provider de LLM. Default 40s (era 60s).
-    // RAZÃO: este timeout precisa ser MENOR que o tempo que a rota espera o
-    // job da fila (AI_QUEUE_WAIT_MS, 45s) que por sua vez é menor que o
-    // timeout do proxy Caddy (50s). Cadeia: provider(40) < fila(45) < proxy(50).
-    // Antes era 60s — maior que tudo — então respostas lentas eram cortadas
-    // pelas camadas externas mesmo com a IA ainda processando, e o cliente via
-    // erro à toa. Override via AI_PROVIDER_TIMEOUT_MS.
-    this.timeout = config.timeout || parseInt(process.env.AI_PROVIDER_TIMEOUT_MS, 10) || 40000;
-    
+    // Timeout por chamada ao provider de LLM — é o TETO de uma chamada solta,
+    // usado só quando o chamador não passa prazo. Quando passa (caminho normal
+    // da sugestão e do autopilot), vale attemptTimeout(deadline), que é
+    // min(este teto, prazo − agora): o prazo do orquestrador manda.
+    //
+    // A cadeia completa, com o cliente incluído (ele ficava de fora e era o elo
+    // mais curto — ver o comentário em routes/ai-v2.js no waitQueuedJob):
+    //   chamada (≤ 25 s pelo prazo) < teto do servidor (35 s)
+    //     < cliente (40 s) < proxy Caddy (50 s)
+    //
+    // 25 s aqui, e não 40 s, porque duas chamadas SEQUENCIAIS acontecem por
+    // sugestão (classificador de intenção e geração — medido no provedor
+    // falso): com 40 s por chamada, uma sozinha já estouraria o teto de 35 s do
+    // servidor. Override via AI_PROVIDER_TIMEOUT_MS.
+    this.timeout = config.timeout || parseInt(process.env.AI_PROVIDER_TIMEOUT_MS, 10) || 25000;
+
     // Circuit breaker state
     this.circuitState = 'CLOSED'; // CLOSED, OPEN, HALF_OPEN
     this.failureCount = 0;
     this.failureThreshold = 5;
     this.resetTimeout = 30000; // 30 seconds
     this.lastFailureTime = null;
-    
+
     // Metrics
     this.metrics = {
       totalRequests: 0,
@@ -41,7 +48,7 @@ class BaseProvider {
       totalTokens: 0,
       totalCost: 0,
       avgLatency: 0,
-      latencies: []
+      latencies: [],
     };
   }
 
@@ -83,7 +90,7 @@ class BaseProvider {
     this.failureCount++;
     this.lastFailureTime = Date.now();
     this.metrics.failedRequests++;
-    
+
     if (this.failureCount >= this.failureThreshold) {
       this.circuitState = 'OPEN';
       logger.warn(`[${this.name}] Circuit breaker OPEN after ${this.failureCount} failures`);
@@ -99,7 +106,7 @@ class BaseProvider {
     if (this.metrics.latencies.length > 100) {
       this.metrics.latencies.shift();
     }
-    this.metrics.avgLatency = 
+    this.metrics.avgLatency =
       this.metrics.latencies.reduce((a, b) => a + b, 0) / this.metrics.latencies.length;
   }
 
@@ -121,7 +128,7 @@ class BaseProvider {
    * Valida se um modelo está disponível
    */
   hasModel(model) {
-    return this.models.some(m => m.id === model || m.name === model);
+    return this.models.some((m) => m.id === model || m.name === model);
   }
 
   /**
@@ -178,7 +185,7 @@ class BaseProvider {
       circuitState: this.circuitState,
       failureCount: this.failureCount,
       isAvailable: this.isAvailable(),
-      isConfigured: this.isConfigured()
+      isConfigured: this.isConfigured(),
     };
   }
 
@@ -187,9 +194,9 @@ class BaseProvider {
    */
   formatMessages(messages) {
     // Override if provider needs different format
-    return messages.map(m => ({
+    return messages.map((m) => ({
       role: m.role,
-      content: m.content
+      content: m.content,
     }));
   }
 
@@ -204,9 +211,9 @@ class BaseProvider {
       usage: {
         promptTokens: 0,
         completionTokens: 0,
-        totalTokens: 0
+        totalTokens: 0,
       },
-      finishReason: 'stop'
+      finishReason: 'stop',
     };
   }
 
@@ -214,7 +221,7 @@ class BaseProvider {
    * Sleep utility
    */
   sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /**
@@ -231,13 +238,13 @@ class BaseProvider {
    */
   async withRetry(fn, maxRetries = this.maxRetries, deadline = null) {
     let lastError;
-    
+
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
         return await fn();
       } catch (error) {
         lastError = error;
-        
+
         // Don't retry on auth errors or invalid requests
         if (error.status === 401 || error.status === 400) {
           throw error;
@@ -248,7 +255,7 @@ class BaseProvider {
         if (isTimeoutError(error)) {
           throw error;
         }
-        
+
         if (attempt < maxRetries) {
           const delay = Math.pow(2, attempt) * 1000; // 1s, 2s, 4s, 8s
           // IA-11 — nada de nova tentativa depois do prazo global.
@@ -260,7 +267,7 @@ class BaseProvider {
         }
       }
     }
-    
+
     throw lastError;
   }
 }
@@ -270,7 +277,8 @@ function isTimeoutError(error) {
   if (!error) return false;
   if (error.name === 'TimeoutError' || error.name === 'AbortError') return true;
   const code = error.code || (error.cause && error.cause.code);
-  if (code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT' || code === 'ETIMEDOUT') return true;
+  if (code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT' || code === 'ETIMEDOUT')
+    return true;
   return /timed? ?out|aborted/i.test(String(error.message || ''));
 }
 
