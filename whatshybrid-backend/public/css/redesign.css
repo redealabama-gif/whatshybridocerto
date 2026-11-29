@@ -1432,3 +1432,174 @@ h3, .plan-price-value, .stat-value {
    que ele encolha ate a largura da coluna em vez de vazar. */
 .demo-split > .chat-mock,
 .demo-split > .dash-mock { min-width: 0; }
+
+/* ── 23. CATEGORIA: A SEÇÃO QUE RECLASSIFICA O PRODUTO ────────────
+   Seção #categoria, entre o notebook e os três passos. Todo seletor
+   daqui é prefixado por #categoria: nada desta seção pode vazar para
+   o resto da página.
+
+   A composição segue a régua desta folha, não o padrão de card do
+   resto do site: hairline (--rule) no lugar de borda e fundo, número
+   em mono ciano, título em Fraunces, corpo em Inter. Nenhum tom novo
+   na paleta — o único fundo é o --violet-wash que já existe, usado
+   para marcar qual coluna é a nossa.
+
+   AS QUATRO REGRAS FICAM EM 2x2, não em quatro colunas: cada
+   parágrafo tem de quatro a cinco linhas, e em quatro colunas a
+   medida cairia para cerca de 30 caracteres — coluna de jornal, não
+   de leitura.
+
+   O CONTRASTE É <table> DE VERDADE (th + scope + caption) porque é
+   uma tabela: leitor de tela anuncia linha e coluna sem precisar de
+   ARIA inventada em cima de <div>. No celular ela desmonta em blocos
+   e os rótulos das colunas voltam pelo data-rot.
+
+   NÃO reusa .comparison-card: aquele componente já está no Bloco 7
+   com seis linhas, e a mesma tabela listrada duas vezes na página
+   lê como repetição. */
+
+/* rótulo que abre as regras, com a régua correndo até a margem */
+#categoria .cat-rotulo{
+  font-family:var(--f-mono); font-size:var(--t-mono); font-weight:600;
+  text-transform:uppercase; letter-spacing:.14em;
+  color:var(--text-muted);
+  display:flex; align-items:center; gap:var(--s4);
+  margin:0 0 var(--s5);
+}
+#categoria .cat-rotulo::after{
+  content:''; flex:1; height:1px; background:var(--rule);
+}
+
+/* as quatro regras */
+#categoria .cat-regras{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  column-gap:var(--s7); row-gap:var(--s6);
+  margin:0 0 var(--s8);
+}
+#categoria .cat-regra{
+  border-top:1px solid var(--rule);
+  padding-top:var(--s4);
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  column-gap:var(--s4);
+}
+#categoria .cat-num{
+  font-family:var(--f-mono); font-size:var(--t-mono); font-weight:600;
+  letter-spacing:.14em; color:var(--brand-cyan);
+  padding-top:.45em;
+}
+#categoria .cat-regra h3{ grid-column:2; margin:0; }
+#categoria .cat-regra p{
+  grid-column:2; margin:var(--s3) 0 0;
+  font-size:var(--t-body); line-height:1.6; max-width:46ch;
+}
+
+/* o contraste */
+#categoria .cat-versus{
+  width:100%; border-collapse:collapse;
+  margin:0 0 var(--s7);
+}
+/* a legenda existe para o leitor de tela; na tela o título da seção
+   já diz o que a tabela compara */
+#categoria .cat-versus caption{
+  position:absolute; width:1px; height:1px;
+  margin:-1px; padding:0; border:0;
+  overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+#categoria .cat-versus tr > :nth-child(1){ width:28%; }
+#categoria .cat-versus tr > :nth-child(2){ width:36%; }
+#categoria .cat-versus tr > :nth-child(3){ width:36%; }
+#categoria .cat-versus thead th{
+  font-family:var(--f-mono); font-size:var(--t-mono); font-weight:600;
+  text-transform:uppercase; letter-spacing:.14em;
+  color:var(--text-muted); text-align:left;
+  padding:0 var(--s5) var(--s3) 0;
+  border-bottom:1px solid var(--rule-strong);
+}
+#categoria .cat-versus tbody th,
+#categoria .cat-versus tbody td{
+  padding:var(--s4) var(--s5) var(--s4) 0;
+  border-bottom:1px solid var(--rule);
+  vertical-align:baseline;
+  font-size:var(--t-body); line-height:1.5;
+}
+#categoria .cat-versus tbody tr:last-child th,
+#categoria .cat-versus tbody tr:last-child td{ border-bottom:0; }
+#categoria .cat-versus tbody th{
+  font-family:var(--f-text); font-weight:500;
+  color:var(--text-muted); text-align:left;
+}
+#categoria .cat-comum{ color:var(--text-dim); }
+#categoria .cat-nosso{ color:#fff; font-weight:600; }
+/* a coluna do produto ganha a lavagem violeta que a folha já usa como
+   "isto é nosso" — sem tom novo e sem borda de card */
+#categoria .cat-versus th.cat-col-nosso{ color:var(--brand-cyan); }
+#categoria .cat-versus th.cat-col-nosso,
+#categoria .cat-versus td.cat-nosso{
+  background:var(--violet-wash);
+  padding-left:var(--s4);
+}
+
+/* fechamento */
+#categoria .cat-fecho{
+  font-size:var(--t-lead); line-height:1.6;
+  max-width:62ch; color:#fff; margin:0;
+}
+#categoria .cat-fecho em{
+  font-family:var(--f-display); font-style:italic; font-weight:600;
+  font-variation-settings:'opsz' 144,'SOFT' 60,'WONK' 1;
+}
+#categoria .cat-link{
+  display:inline-block; margin-top:var(--s4);
+  font-family:var(--f-mono); font-size:var(--t-sm); font-weight:600;
+  text-transform:uppercase; letter-spacing:.08em;
+  color:var(--brand-cyan); text-decoration:none;
+  /* 44px de área clicável sem mexer no tamanho do texto */
+  padding-block:12px; min-height:44px; box-sizing:border-box;
+  border-bottom:1px solid transparent;
+  transition:border-color var(--fast) var(--ease);
+}
+#categoria .cat-link:hover,
+#categoria .cat-link:focus-visible{ border-bottom-color:var(--brand-cyan); }
+#categoria .cat-link span{ display:inline-block; transition:transform var(--fast) var(--ease); }
+#categoria .cat-link:hover span{ transform:translateX(3px); }
+
+@media (max-width:860px){
+  #categoria .cat-regras{ grid-template-columns:1fr; row-gap:var(--s5); }
+  /* piso de 12px da seção 20 vale aqui também */
+  #categoria .cat-rotulo,
+  #categoria .cat-num{ font-size:12px; }
+
+  /* a tabela desmonta em blocos: o critério vira título da linha e os
+     dois valores entram rotulados pelo data-rot */
+  #categoria .cat-versus,
+  #categoria .cat-versus tbody,
+  #categoria .cat-versus tr,
+  #categoria .cat-versus th,
+  #categoria .cat-versus td{ display:block; width:auto; }
+  #categoria .cat-versus thead{ display:none; }
+  #categoria .cat-versus tr > :nth-child(1),
+  #categoria .cat-versus tr > :nth-child(2),
+  #categoria .cat-versus tr > :nth-child(3){ width:auto; }
+  #categoria .cat-versus tbody tr{
+    border-top:1px solid var(--rule);
+    padding:var(--s4) 0;
+  }
+  #categoria .cat-versus tbody tr:first-child{ border-top:0; }
+  #categoria .cat-versus tbody th{
+    font-family:var(--f-display); font-size:var(--t-lead);
+    color:#fff; padding:0 0 var(--s3); border-bottom:0;
+  }
+  #categoria .cat-versus tbody td{
+    border-bottom:0; padding:var(--s1) 0 var(--s1) var(--s4);
+    display:flex; gap:var(--s3);
+  }
+  #categoria .cat-versus tbody td::before{
+    content:attr(data-rot);
+    flex:0 0 5.5em;
+    font-family:var(--f-mono); font-size:12px; font-weight:600;
+    text-transform:uppercase; letter-spacing:.1em;
+    color:var(--text-muted); padding-top:.2em;
+  }
+}
