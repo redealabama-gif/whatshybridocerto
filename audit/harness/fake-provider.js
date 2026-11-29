@@ -26,6 +26,10 @@ const http = require('http');
 
 const PORT = Number(process.argv[2] || process.env.FAKE_AI_PORT || 18080);
 let mode = process.env.FAKE_AI_MODE || 'ok';
+// Atraso artificial por chamada, em ms (GET /__delay?ms=N). Ver comentário no
+// handler: serve para pôr o provedor na janela entre o prazo do cliente e o do
+// backend, que o modo 'slow' (50s fixos) não alcança.
+let atrasoMs = parseInt(process.env.FAKE_AI_DELAY_MS, 10) || 0;
 const log = [];
 
 const RICH =
@@ -61,6 +65,16 @@ function textFor(body) {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   if (url.pathname === '/__mode') { if (url.searchParams.get('m')) mode = url.searchParams.get('m'); return send(res, 200, { mode }); }
+  // Atraso POR CHAMADA, em ms, independente do modo. O modo 'slow' é fixo em
+  // 50s, que estoura TODOS os prazos de uma vez e por isso não serve para
+  // medir a faixa que interessa: a resposta que chega DEPOIS do cliente
+  // desistir (30s) e ANTES de o backend desistir (45s). Com /__delay dá para
+  // pôr o provedor exatamente nessa janela. 0 desliga.
+  if (url.pathname === '/__delay') {
+    const v = parseInt(url.searchParams.get('ms'), 10);
+    if (Number.isFinite(v) && v >= 0) atrasoMs = v;
+    return send(res, 200, { atrasoMs });
+  }
   if (url.pathname === '/__log') return send(res, 200, log);
   if (url.pathname === '/__reset') { log.length = 0; return send(res, 200, { ok: true }); }
 
@@ -72,6 +86,7 @@ const server = http.createServer((req, res) => {
     log.push({ at: new Date().toISOString(), path: url.pathname, mode, auth: req.headers.authorization ? 'present' : (req.headers['x-api-key'] ? 'x-api-key' : 'none'), body });
 
     if (mode === 'slow') await new Promise((r) => setTimeout(r, 50000));
+    if (atrasoMs > 0) await new Promise((r) => setTimeout(r, atrasoMs));
     if (mode === '500') return send(res, 500, { error: { message: 'fake provider failure', type: 'server_error' } });
 
     if (url.pathname.endsWith('/embeddings')) {
