@@ -2044,12 +2044,115 @@
   </div>
 </section>
 
+<!-- ══ CATEGORIA — por que isto nao e "mais um agente de IA" ═════════
+     Entra logo depois do notebook e antes dos 3 passos: o leitor acabou
+     de ver a tela do produto, e e exatamente ali que nasce a objecao
+     "isso e igual ao agente de IA que me ofereceram". A secao responde
+     antes de listar recursos, e muito antes do preco.
+
+     NAO duplica o Bloco 7 (#compare): la o eixo e a rotina do dono
+     (antes x depois, com o arrasta-barra); aqui o eixo e a categoria do
+     produto (um agente comum x este). Assunto e formato diferentes.
+
+     Todo numero daqui sai de codigo real, nao de copy:
+       80% em 30 conversas, rebaixa abaixo de 60%
+         -> src/ai/services/AutopilotMaturityService.js (DEFAULTS:
+            MATURITY_THRESHOLD .80, MIN_INTERACTIONS 30,
+            DEMOTION_THRESHOLD .60)
+       as seis situacoes em que devolve a conversa
+         -> src/ai/safety/AutopilotGuard.js (unsafe_response,
+            sensitive_topic, human_requested, negative_sentiment,
+            high_stakes_intent, ungrounded)
+
+     O QUE ESTA SECAO NAO AFIRMA, de proposito: atendimento 24 horas. O
+     Autopilot roda na extensao (modules/smartbot-autopilot-v2.js) e o
+     backend nao tem servico de envio para o WhatsApp — depende do
+     WhatsApp Web aberto. Seria a unica frase da pagina que o cliente
+     consegue provar falsa. -->
+<section class="py-16 pfx-section" id="categoria" data-pfx-tone="contrast" data-pfx-speed="0.18">
+  <div class="pfx-bg" data-fundo="bg-contrast"></div>
+  <div class="pfx-veil"></div>
+  <div class="container">
+  <div class="text-center reveal reveal-blur" data-sec="01">
+    <span class="section-eyebrow">Categoria</span>
+    <h2 class="mb-4">Não é um simples robô solto no seu WhatsApp. É um atendente real que <span class="text-gradient">presta contas.</span></h2>
+    <p class="text-muted">A maioria do que te ofereceram é um robô ligado a uma caixa de texto: responde tudo, sempre, com a mesma confiança — inclusive o que não sabe. Aqui a lógica é outra: ela só fala pelo seu negócio depois de provar que acerta, e devolve a conversa para você no segundo em que a certeza acaba.</p>
+  </div>
+
+  <p class="cat-rotulo reveal">Quatro regras que ela não quebra</p>
+
+  <div class="cat-regras">
+    <article class="cat-regra reveal delay-1">
+      <span class="cat-num">01</span>
+      <h3>Não fala o que não aprendeu</h3>
+      <p class="text-muted">Se a pergunta não tem base no que você ensinou, ela não improvisa: chama você. É o contrário de um robô que inventa um prazo de entrega só para não ficar calado.</p>
+    </article>
+    <article class="cat-regra reveal delay-2">
+      <span class="cat-num">02</span>
+      <h3>Autonomia não se dá, se conquista</h3>
+      <p class="text-muted">Começa apenas sugerindo. Para responder sozinha, precisa de 80% de aprovação em 30 conversas. E se cair abaixo de 60%, ela mesma volta a pedir a sua aprovação.</p>
+    </article>
+    <article class="cat-regra reveal delay-3">
+      <span class="cat-num">03</span>
+      <h3>Sabe quando sair da frente</h3>
+      <p class="text-muted">Cliente irritado, pedido de desconto, cancelamento, &ldquo;quero falar com uma pessoa&rdquo;, assunto delicado: são seis situações em que ela para e te passa a conversa. Não é lista de palavra proibida — é leitura de contexto.</p>
+    </article>
+    <article class="cat-regra reveal delay-4">
+      <span class="cat-num">04</span>
+      <h3>Aprende o seu negócio, não o negócio dos outros</h3>
+      <p class="text-muted">Cada correção sua vira exemplo. Cada resposta aprovada vira padrão. O que ela sabe é o seu jeito de vender, construído dentro da sua conta.</p>
+    </article>
+  </div>
+
+  <table class="cat-versus reveal delay-2">
+    <caption>Comparação entre um agente de IA comum e o Vórtex</caption>
+    <thead>
+      <tr>
+        <th scope="col">Na prática</th>
+        <th scope="col">Agente de IA comum</th>
+        <th scope="col" class="cat-col-nosso">Vórtex</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">Quando não sabe</th>
+        <td class="cat-comum" data-rot="Comum">Inventa uma resposta</td>
+        <td class="cat-nosso" data-rot="Vórtex">Chama você</td>
+      </tr>
+      <tr>
+        <th scope="row">Autonomia</th>
+        <td class="cat-comum" data-rot="Comum">Ligada ou desligada</td>
+        <td class="cat-nosso" data-rot="Vórtex">Conquistada por desempenho</td>
+      </tr>
+      <tr>
+        <th scope="row">Se começa a errar</th>
+        <td class="cat-comum" data-rot="Comum">Continua errando</td>
+        <td class="cat-nosso" data-rot="Vórtex">Rebaixa a si mesma</td>
+      </tr>
+      <tr>
+        <th scope="row">O que ela sabe</th>
+        <td class="cat-comum" data-rot="Comum">Um texto escrito uma vez</td>
+        <td class="cat-nosso" data-rot="Vórtex">Suas correções, toda semana</td>
+      </tr>
+      <tr>
+        <th scope="row">Como você acompanha</th>
+        <td class="cat-comum" data-rot="Comum">Lendo conversa por conversa</td>
+        <td class="cat-nosso" data-rot="Vórtex">Taxa de acerto no painel</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p class="cat-fecho reveal delay-3">Um robô que responde tudo é fácil de montar. Um que sabe quando <em>não</em> deve responder é o que você pode deixar na frente do seu cliente.</p>
+  <a class="cat-link reveal delay-3" href="#pricing">Ver planos <span aria-hidden="true">&rarr;</span></a>
+  </div>
+</section>
+
 <!-- How it works -->
 <section class="py-16 pfx-section" id="how" data-pfx-tone="steps" data-pfx-speed="0.15">
   <div class="pfx-bg" data-fundo="bg-steps"></div>
   <div class="pfx-veil"></div>
   <div class="container">
-  <div class="text-center reveal reveal-blur" data-sec="01">
+  <div class="text-center reveal reveal-blur" data-sec="02">
     <span class="section-eyebrow">Onboarding</span>
     <h2 class="mb-4">Em 3 passos você está vendendo</h2>
     <p class="text-muted">Sem desenvolvimento, sem integrações complicadas.</p>
@@ -2086,7 +2189,7 @@
   <div class="pfx-bg" data-fundo="bg-dialogue"></div>
   <div class="pfx-veil"></div>
   <div class="container">
-  <div class="text-center reveal reveal-blur" data-sec="02">
+  <div class="text-center reveal reveal-blur" data-sec="03">
     <span class="section-eyebrow">Modo Copiloto</span>
     <h2 class="mb-4">Da sua aprovação <span class="text-gradient">até ela responder sozinha</span></h2>
     <p class="text-muted">A mesma conversa, nos dois momentos. Troque abaixo e veja o que muda quando o Copiloto é liberado.</p>
@@ -2311,7 +2414,7 @@
   <div class="pfx-bg" data-fundo="bg-toolkit"></div>
   <div class="pfx-veil"></div>
   <div class="container">
-  <div class="text-center reveal reveal-blur" data-sec="03">
+  <div class="text-center reveal reveal-blur" data-sec="04">
     <span class="section-eyebrow">Recursos</span>
     <h2 class="mb-4">Recursos que <span class="text-gradient">vendem</span></h2>
     <p class="text-muted">Não é um chatbot com respostas prontas. É um atendente que você treina
@@ -2371,7 +2474,7 @@
   <div class="pfx-bg" data-fundo="bg-brain"></div>
   <div class="pfx-veil"></div>
   <div class="container">
-  <div class="text-center reveal reveal-blur" data-sec="04">
+  <div class="text-center reveal reveal-blur" data-sec="05">
     <span class="section-eyebrow">Do treino à autonomia</span>
     <h2 class="mb-4">O caminho até ela <span class="text-gradient">responder sem você</span></h2>
     <p class="text-muted">Cada resposta que você aprova ou corrige é uma aula. Quando a taxa de acerto
@@ -2578,7 +2681,7 @@
   <div class="pfx-bg" data-fundo="bg-network"></div>
   <div class="pfx-veil"></div>
   <div class="container">
-  <div class="text-center reveal reveal-blur" data-sec="05">
+  <div class="text-center reveal reveal-blur" data-sec="06">
     <span class="section-eyebrow">Toolkit completo</span>
     <h2 class="mb-4">Funcionalidades que <span class="text-gradient">alavancam o seu negócio</span></h2>
     <p class="text-muted">Tudo o que você precisa para vender mais, atender melhor e economizar tempo — num só lugar.</p>
@@ -2703,7 +2806,7 @@
   <div class="pfx-bg" data-fundo="bg-dialogue"></div>
   <div class="pfx-veil"></div>
   <div class="container">
-    <div class="text-center disparo-intro reveal reveal-blur" data-sec="06">
+    <div class="text-center disparo-intro reveal reveal-blur" data-sec="07">
       <span class="section-eyebrow">Disparo em massa</span>
       <h2 class="mb-4">Disparo de mensagens em massa — <span class="text-gradient">sem cara de spam</span></h2>
       <p class="text-muted">É o recurso que mais assusta — e com razão. Ninguém quer ser bloqueado nem mandar aquele texto frio de lista de transmissão. Por isso o disparo do Vórtex foi feito diferente: ritmo humanizado, mensagem personalizada e entrega confirmada — para você falar com a base inteira sem queimar o seu número.</p>
@@ -2788,7 +2891,7 @@
   <div class="pfx-bg" data-fundo="bg-contrast"></div>
   <div class="pfx-veil"></div>
   <div class="container">
-  <div class="text-center reveal reveal-blur" data-sec="07">
+  <div class="text-center reveal reveal-blur" data-sec="08">
     <span class="section-eyebrow">Antes &amp; depois</span>
     <!-- "com" em ciano e "sem" em vermelho, as MESMAS cores das bordas
          dos dois quadros logo abaixo (.col-with usa rgb(0,255,255),
@@ -2914,7 +3017,7 @@
   <div class="pfx-bg" data-fundo="bg-roi"></div>
   <div class="pfx-veil"></div>
   <div class="container">
-  <div class="text-center reveal" data-sec="08">
+  <div class="text-center reveal" data-sec="09">
     <span class="section-eyebrow">Calculadora de ROI</span>
     <h2 class="mb-4">Quanto a IA <span class="text-gradient">economiza no seu mês</span></h2>
     <p class="text-muted">Estimativa baseada em ~1,5 min médio por mensagem respondida bem e custo de atendente PJ.</p>
@@ -2967,7 +3070,7 @@
   <div class="pfx-bg" data-fundo="bg-growth"></div>
   <div class="pfx-veil"></div>
   <div class="container">
-  <div class="text-center reveal reveal-blur" data-sec="09">
+  <div class="text-center reveal reveal-blur" data-sec="10">
     <span class="section-eyebrow">Planos</span>
     <h2 class="mb-4">Investimento que se <span class="text-gradient">paga sozinho</span></h2>
     <p class="text-muted mb-8">Sem fidelidade. Cancele quando quiser.</p>
@@ -3215,7 +3318,7 @@
   <div class="pfx-bg" data-fundo="bg-faq"></div>
   <div class="pfx-veil"></div>
   <div class="container">
-  <div class="text-center reveal reveal-blur" data-sec="10">
+  <div class="text-center reveal reveal-blur" data-sec="11">
     <span class="section-eyebrow">Dúvidas comuns</span>
     <h2 class="mb-4">Perguntas frequentes</h2>
   </div>

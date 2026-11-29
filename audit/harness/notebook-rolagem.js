@@ -58,10 +58,16 @@ const caixa = (page, sel) => page.evaluate((s) => {
 
     const lugar = await page.evaluate(() => {
       const ids = [...document.querySelectorAll('section[id]')].map((s) => s.id);
-      return { ids, i: ids.indexOf('mostra'), iHow: ids.indexOf('how'), rabo: !!document.querySelector('.mb-rabo') };
+      return { ids, i: ids.indexOf('mostra'), iCat: ids.indexOf('categoria'), rabo: !!document.querySelector('.mb-rabo') };
     });
     ok(lugar.i >= 0, 'a seção #mostra existe');
-    ok(lugar.i >= 0 && lugar.iHow === lugar.i + 1, 'vem logo antes do bloco 01 (#how)',
+    // Antes a checagem exigia #how logo em seguida. Deixou de valer quando
+    // #categoria ("não é um simples robô solto no seu WhatsApp") entrou
+    // entre as duas. O que o notebook precisa de verdade e o que esta
+    // checagem protege: que exista uma seção IMEDIATAMENTE depois dele,
+    // porque o palco é `sticky` e a animação é `animation-timeline: view()`
+    // — sem conteúdo em seguida, a tampa não termina de abrir.
+    ok(lugar.i >= 0 && lugar.iCat === lugar.i + 1, 'vem logo antes do bloco 01 (#categoria)',
        lugar.ids.slice(Math.max(0, lugar.i - 1), lugar.i + 2).join(' > '));
     // O .mb-rabo foi REMOVIDO: so existia porque a tampa transbordava a
     // secao quando o notebook rolava solto. Com o palco `sticky` ela
