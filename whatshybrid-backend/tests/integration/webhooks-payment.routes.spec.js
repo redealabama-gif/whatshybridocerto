@@ -18,13 +18,18 @@
 const request = require('supertest');
 
 // Stub do gateway externo (único mock). DB e lógica de negócio são reais.
-jest.mock('../../src/services/MercadoPagoService', () => ({
-  PLAN_PRICES: { starter: 49.9, pro: 99.9 },
-  validateWebhookSignature: jest.fn(() => true),
-  getPayment: jest.fn(),
-  getPreapproval: jest.fn(),
-  getAuthorizedPayment: jest.fn(),
-}));
+// Só as chamadas de REDE são dublês. Preços e precoDoPlano são os reais —
+// antes o dublê tinha tabela própria ({ starter, pro }, sem Business e sem
+// precoDoPlano) e escondia que a guarda de valor não conhecia Business nem o
+// anual (E1-4).
+jest.mock('../../src/services/MercadoPagoService', () => {
+  const real = jest.requireActual('../../src/services/MercadoPagoService');
+  real.validateWebhookSignature = jest.fn(() => true);
+  real.getPayment = jest.fn();
+  real.getPreapproval = jest.fn();
+  real.getAuthorizedPayment = jest.fn();
+  return real;
+});
 
 const { ensureDb, buildApp, database, cleanupDb } = require('./helpers/app');
 const mpService = require('../../src/services/MercadoPagoService');

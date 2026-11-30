@@ -84,30 +84,39 @@ function ensureSubscriptionCode({ workspaceId, plan, expiresAt, paymentId }) {
   return { code, isNew: true };
 }
 
-// v9.3.9: tabela de preços oficiais por plano (em BRL).
-// Backend valida que amount recebido do gateway bate com o esperado.
-// Sem isso, atacante (ou bug do gateway) podia ativar plano agency por R$ 0.01.
+// v9.3.9: o backend valida que o amount recebido do gateway bate com o preço
+// esperado. Sem isso, atacante (ou bug do gateway) ativava plano por R$ 0,01.
 //
-// Fase 2 (cobrança real): preços alinhados com PLAN_PRICES do MercadoPagoService.
-// Ranges acomodam:
-//   - preço cheio do plano
-//   - desconto agressivo até 75% (futuro BLACKFRIDAY etc; EXIT50 já está dentro)
-//   - margem de R$ 5-10 acima pra eventuais taxas/conversão do gateway
-const PLAN_PRICES_BRL = {
-  starter: { min: 12, max: 60 },     // 49,90 cheio; 24,95 c/ EXIT50; 12 mínimo (75% off)
-  pro: { min: 24, max: 110 },         // 99,90 cheio; 49,95 c/ EXIT50; 24 mínimo
-  // 'agency' removido (v9.5.x): plano descontinuado. Só free/starter/pro são
-  // vendidos. Pagamento que chegar com plan=agency cai no path "não mapeado"
-  // (warning) e não ativa — comportamento seguro.
-};
+// E1-4: a faixa agora é DERIVADA da tabela oficial (MercadoPagoService
+// .precoDoPlano), por plano E por ciclo. Antes era fixa — só starter (12–60)
+// e pro (24–110), anterior ao Business e ao anual:
+//   - Starter/Pro ANUAL pago certo (R$ 499 / R$ 999) caía fora da faixa e era
+//     RECUSADO depois de pago;
+//   - Business não estava na tabela → "não mapeado" → qualquer valor passava.
+// A regra da faixa é a mesma de antes, e reproduz exatamente os números
+// antigos do mensal (12–60, 24–110):
+//   - piso: até 75% de desconto (BLACKFRIDAY etc.; EXIT50 está dentro);
+//   - teto: preço cheio + R$ 10 (taxas/conversão do gateway).
+const DESCONTO_MAXIMO_ACEITO = 0.75;
+const FOLGA_ACIMA_DO_PRECO = 10;
 
-function validatePaymentAmount(plan, amount, currency = 'BRL') {
+function faixaAceita(plan, ciclo = 'monthly') {
+  const mpService = require('../services/MercadoPagoService');
+  if (typeof (mpService.PLAN_PRICES || {})[plan] !== 'number') return null;
+  const cheio = mpService.precoDoPlano(plan, ciclo);
+  return {
+    min: Math.floor(cheio * (1 - DESCONTO_MAXIMO_ACEITO)),
+    max: Math.ceil(cheio + FOLGA_ACIMA_DO_PRECO),
+  };
+}
+
+function validatePaymentAmount(plan, amount, currency = 'BRL', ciclo = 'monthly') {
   if (currency !== 'BRL') {
     // Aceita outras moedas mas com warning (não validamos conversão)
     logger.warn(`[Billing] Plan=${plan} pago em ${currency}, validação amount pulada`);
     return { valid: true };
   }
-  const range = PLAN_PRICES_BRL[plan];
+  const range = faixaAceita(plan, ciclo);
   if (!range) {
     logger.warn(`[Billing] Plano não mapeado pra validação: ${plan}`);
     return { valid: true }; // não bloqueia plano novo, mas alerta
@@ -124,11 +133,12 @@ function validatePaymentAmount(plan, amount, currency = 'BRL') {
 /**
  * Atualiza workspace e cria invoice quando pagamento é aprovado.
  */
-async function activateWorkspaceSubscription({ workspaceId, plan, paymentId, amount, currency = 'BRL' }) {
+async function activateWorkspaceSubscription({ workspaceId, plan, paymentId, amount, currency = 'BRL', ciclo = 'monthly' }) {
   // v9.3.9 BILLING FIX: valida amount contra preço esperado do plano.
   // Antes: backend confiava cegamente no amount do webhook → ativar agency
   // por R$ 0.01 era possível se gateway retornasse valor errado.
-  const validation = validatePaymentAmount(plan, amount, currency);
+  // E1-4: contra o preço do CICLO comprado (anual = 10 meses).
+  const validation = validatePaymentAmount(plan, amount, currency, ciclo);
   if (!validation.valid) {
     logger.error(`[WebhookSaaS] Amount inválido pra ${plan}: ${validation.reason}`);
     // Persiste o evento mas NÃO ativa workspace
@@ -575,13 +585,18 @@ async function handleMercadoPagoWebhook(req, res) {
 
       if (auth.status === 'approved' || auth.status === 'authorized') {
         // Cobrança recorrente bem-sucedida! Estende next_billing_at + concede tokens
-        await activateWorkspaceSubscription({
+        const ativacao = await activateWorkspaceSubscription({
           workspaceId: ws.id,
           plan: ws.plan,
           paymentId: String(paymentId),
           amount: auth.transaction_amount || 0,
           currency: auth.currency_id || 'BRL',
         });
+        // E1-4: valor recusado pela guarda não renova a cota (antes renovava).
+        if (ativacao && ativacao.rejected) {
+          logger.warn(`[WebhookSaaS] Cobrança recorrente ${paymentId} recusada (${ativacao.reason}) — cota não renovada`);
+          return;
+        }
 
         try {
           const tokenService = require('../services/TokenService');
@@ -759,13 +774,30 @@ async function handleMercadoPagoWebhook(req, res) {
 
   // 5. Ativa
   try {
-    await activateWorkspaceSubscription({
+    const ativacao = await activateWorkspaceSubscription({
       workspaceId,
       plan,
       paymentId: String(paymentId),
       amount: payment.transaction_amount,
       currency: payment.currency_id || 'BRL',
+      ciclo: cicloDaCompra,
     });
+
+    // E1-4: valor recusado pela guarda = NADA acontece além do alerta. Antes o
+    // retorno era ignorado e o fluxo seguia gravando o ciclo anual e
+    // concedendo a cota do plano (resetMonthlyForPlan) sem ativar o plano.
+    // A inbox fica 'failed' com o motivo: visível no /health/deep (pendências)
+    // e para conferência manual — não há reprocessamento automático.
+    if (ativacao && ativacao.rejected) {
+      logger.warn(`[WebhookSaaS] Pagamento ${paymentId} recusado (${ativacao.reason}) — sem ciclo e sem cota`);
+      if (inboxId) {
+        try {
+          db.run(`UPDATE webhook_inbox SET status = 'failed', last_error = ? WHERE id = ?`,
+            [`valor recusado: ${ativacao.reason}`.substring(0, 500), inboxId]);
+        } catch (_) {}
+      }
+      return;
+    }
 
     // Ciclo anual: grava o ciclo e a data em que os 12 meses terminam. A cota
     // NÃO vem toda de uma vez — o cron (renovarCotaAnual) libera mês a mês,
