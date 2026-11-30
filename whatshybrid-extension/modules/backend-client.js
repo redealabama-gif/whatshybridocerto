@@ -22,6 +22,15 @@
       (globalThis.WHL_ENDPOINTS?.BACKEND_DEFAULT || 'http://localhost:3000')
     ]),
     REQUEST_TIMEOUT: 30000,
+    // Prazo das chamadas de IA (/api/v2/ai/process). TEM que ser maior que o
+    // teto do servidor, senão a resposta é concluída e paga lá e descartada
+    // aqui. Contrato único, documentado em whatshybrid-backend/src/routes/
+    // ai-v2.js (waitQueuedJob):
+    //   prazo de LLM 25 s < teto do servidor 35 s < CLIENTE 40 s < proxy 50 s
+    // Os 30 s genéricos continuam valendo para todo o resto (login, CRM,
+    // sincronizações) — ali 30 s é folgado e não há nada a perder esperando
+    // mais.
+    AI_REQUEST_TIMEOUT: 40000,
     RETRY_ATTEMPTS: 3,
     RETRY_DELAY: 1000,
     HEALTH_CHECK_INTERVAL: 60000,  // Check backend health every 60s
@@ -520,6 +529,14 @@
 
     const requestBody = options.body;
 
+    // Prazo desta requisição. Sem options.timeoutMs vale o genérico de 30 s.
+    const prazoMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : CONFIG.REQUEST_TIMEOUT;
+    // options.retryOnTimeout === false: estourar o prazo NÃO é motivo para
+    // repetir. Vale para chamada cara e não idempotente (IA): quando o prazo
+    // estoura, o servidor quase sempre ainda está trabalhando e vai concluir —
+    // repetir só faz o trabalho de novo e cobra os tokens de novo.
+    const repetirNoPrazo = options.retryOnTimeout !== false;
+
     let lastError = null;
 
     for (let attempt = 0; attempt < CONFIG.RETRY_ATTEMPTS; attempt++) {
@@ -535,7 +552,7 @@
             options.method || 'GET',
             headers,
             requestBody,
-            CONFIG.REQUEST_TIMEOUT
+            prazoMs
           );
           // FETCH_PROXY retorna {success, status, data (já parsed)} ou {success, status, text}
           responseStatus = proxyResp.status || 200;
@@ -547,7 +564,7 @@
           // FETCH_PROXY indisponível (ex: sidepanel descarregado) — fallback para fetch direto
           console.warn('[BackendClient] FETCH_PROXY indisponível, usando fetch() direto:', proxyErr.message);
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT);
+          const timeoutId = setTimeout(() => controller.abort(), prazoMs);
           const fetchConfig = {
             method: options.method || 'GET',
             headers,
@@ -604,10 +621,25 @@
           throw error;
         }
 
-        // FIX PEND-MED-001: Track backend failures for automatic failover
-        if (error.name === 'AbortError' || error.message.includes('fetch')) {
+        const estourouPrazo = error.name === 'AbortError' || error.name === 'TimeoutError';
+
+        // FIX PEND-MED-001: Track backend failures for automatic failover.
+        //
+        // MAS: estourar o prazo de uma chamada de IA NÃO é prova de que o
+        // backend caiu — na esmagadora maioria das vezes ele está vivo e ainda
+        // gerando a resposta. Contar isso como falha de saúde era o que deixava
+        // a extensão em estado ruim: 3 estouros chamavam attemptFailover(), o
+        // backend ficava marcado como não saudável / a URL era trocada, e só
+        // RECARREGANDO A PÁGINA voltava ao normal. É exatamente o "recarrego e
+        // aí funciona" relatado.
+        // Agora só erro de rede de verdade conta para a saúde do backend.
+        if ((estourouPrazo && repetirNoPrazo) || (!estourouPrazo && error.message.includes('fetch'))) {
           await handleBackendFailure();
         }
+
+        // Quem pediu para não repetir no estouro sai aqui: devolve o erro sem
+        // refazer o trabalho (e sem cobrar os tokens de novo).
+        if (estourouPrazo && !repetirNoPrazo) throw error;
 
         if (attempt < CONFIG.RETRY_ATTEMPTS - 1) {
           await sleep(CONFIG.RETRY_DELAY * Math.pow(2, attempt));
@@ -623,8 +655,10 @@
     return request(`${endpoint}${query ? '?' + query : ''}`);
   }
 
-  function post(endpoint, body) {
-    return request(endpoint, { method: 'POST', body });
+  // `opts` repassa prazo e política de retry por chamada (ver request()).
+  // Sem opts o comportamento é o de sempre: 30 s e até 3 tentativas.
+  function post(endpoint, body, opts = {}) {
+    return request(endpoint, { method: 'POST', body, ...opts });
   }
 
   function put(endpoint, body) {
@@ -1105,6 +1139,15 @@
       businessRules: options.businessRules || [],
       persona: options.persona || null,
       history: Array.isArray(options.history) ? options.history : [],
+    }, {
+      // 40 s: acima do teto de 35 s do servidor, para não jogar fora resposta
+      // que ele concluiu e já cobrou. Contrato em routes/ai-v2.js.
+      timeoutMs: CONFIG.AI_REQUEST_TIMEOUT,
+      // Não repetir no estouro: cada tentativa refaz as DUAS chamadas ao
+      // provedor (classificador + geração) e cobra os tokens de novo. Com 3
+      // tentativas, uma sugestão que o usuário vê como erro podia custar 6
+      // chamadas ao provedor.
+      retryOnTimeout: false,
     }),
 
     // Feedback do usuário — fecha ciclo de aprendizado.

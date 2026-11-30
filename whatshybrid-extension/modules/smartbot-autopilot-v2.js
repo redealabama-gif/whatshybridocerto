@@ -1365,9 +1365,29 @@
       timestamp
     });
 
-    // Limitar tamanho da fila
+    // Limitar tamanho da fila. O teto existe de propósito (não dá para
+    // acumular mensagem sem fim na memória da aba), mas o corte joga fora as
+    // MAIS ANTIGAS — ou seja, quem esperou mais é quem fica sem resposta.
+    // Antes isso acontecia em silêncio absoluto: nenhum log, nenhuma
+    // estatística, nada na interface. Numa rajada o dono nunca ficava sabendo
+    // que conversas foram ignoradas.
+    // O teto continua igual; o que muda é que o descarte agora aparece.
     if (state.queue.length > CONFIG.maxQueue) {
+      const descartadas = state.queue.slice(0, state.queue.length - CONFIG.maxQueue);
       state.queue = state.queue.slice(-CONFIG.maxQueue);
+      state.stats.droppedQueueOverflow = (state.stats.droppedQueueOverflow || 0) + descartadas.length;
+      console.warn(
+        `[Autopilot] ⚠️ Fila cheia (teto ${CONFIG.maxQueue}): ${descartadas.length} mensagem(ns) mais ` +
+        `antiga(s) descartada(s) sem resposta — ${descartadas.map((d) => d.chatId).join(', ')}`
+      );
+      if (window.EventBus) {
+        window.EventBus.emit('autopilot:queue-overflow', {
+          dropped: descartadas.length,
+          chatIds: descartadas.map((d) => d.chatId),
+          maxQueue: CONFIG.maxQueue,
+        });
+      }
+      emitRuntimeEvent('queue-overflow', { dropped: descartadas.length, maxQueue: CONFIG.maxQueue });
     }
 
     console.log('[Autopilot] 📩 Nova mensagem na fila:', chatId);
@@ -1482,22 +1502,30 @@
         // sugestão manual. Vazio → backend usa só a memória do banco (como antes).
         const history = buildAutopilotHistory();
 
-        // Teto de 30s (paridade com a sugestão manual). Sem isto, o ai.process
-        // herdava só o timeout interno do BackendClient (30s) MAS com até 3 retries
-        // em 5xx/timeout → a fila podia travar ~90s numa mensagem com o backend
-        // congelado. 30s dá margem pro ciclo de qualidade (o backend tem teto
-        // próprio na fila) e, ao estourar, cai pro fallback → revisão humana.
+        // Rede de segurança, não o prazo principal. O prazo de verdade é o do
+        // BackendClient (CONFIG.AI_REQUEST_TIMEOUT, 40 s), alinhado ao teto de
+        // 35 s do servidor — ver routes/ai-v2.js.
+        //
+        // Estava em 30 s, ABAIXO do que o servidor podia demorar: resposta boa
+        // que chegasse entre 30 s e 40 s era descartada aqui e a conversa ia
+        // para revisão humana à toa, com os tokens já gastos. Agora fica acima
+        // do prazo do cliente, então quem corta é o cliente (com erro claro) e
+        // isto só pega um travamento de verdade.
+        //
+        // A razão original de existir — até 3 retries podiam travar a fila por
+        // ~90 s — deixou de valer: ai.process agora vai com retryOnTimeout:false.
         // Timer cancelável: sem o clearTimeout, o setTimeout perdedor da race
-        // continuava pendente 30s mesmo quando o backend respondia na hora —
+        // continuava pendente mesmo quando o backend respondia na hora —
         // vazando um timer por mensagem (e mantendo o event loop vivo à toa).
         let __toId = null;
+        const TETO_AUTOPILOT_MS = 45000;
         const result = await Promise.race([
           window.BackendClient.ai.process(chatId, messageText, {
             language: 'pt-BR',
             persona: personaPayload,
             history,
           }),
-          new Promise((_, rej) => { __toId = setTimeout(() => rej(new Error('orchestrator_timeout')), 30000); }),
+          new Promise((_, rej) => { __toId = setTimeout(() => rej(new Error('orchestrator_timeout')), TETO_AUTOPILOT_MS); }),
         ]).finally(() => { if (__toId) clearTimeout(__toId); });
 
         // backend retorna { success, response, metadata, intelligence }
