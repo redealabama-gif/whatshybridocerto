@@ -1365,9 +1365,29 @@
       timestamp
     });
 
-    // Limitar tamanho da fila
+    // Limitar tamanho da fila. O teto existe de propósito (não dá para
+    // acumular mensagem sem fim na memória da aba), mas o corte joga fora as
+    // MAIS ANTIGAS — ou seja, quem esperou mais é quem fica sem resposta.
+    // Antes isso acontecia em silêncio absoluto: nenhum log, nenhuma
+    // estatística, nada na interface. Numa rajada o dono nunca ficava sabendo
+    // que conversas foram ignoradas.
+    // O teto continua igual; o que muda é que o descarte agora aparece.
     if (state.queue.length > CONFIG.maxQueue) {
+      const descartadas = state.queue.slice(0, state.queue.length - CONFIG.maxQueue);
       state.queue = state.queue.slice(-CONFIG.maxQueue);
+      state.stats.droppedQueueOverflow = (state.stats.droppedQueueOverflow || 0) + descartadas.length;
+      console.warn(
+        `[Autopilot] ⚠️ Fila cheia (teto ${CONFIG.maxQueue}): ${descartadas.length} mensagem(ns) mais ` +
+        `antiga(s) descartada(s) sem resposta — ${descartadas.map((d) => d.chatId).join(', ')}`
+      );
+      if (window.EventBus) {
+        window.EventBus.emit('autopilot:queue-overflow', {
+          dropped: descartadas.length,
+          chatIds: descartadas.map((d) => d.chatId),
+          maxQueue: CONFIG.maxQueue,
+        });
+      }
+      emitRuntimeEvent('queue-overflow', { dropped: descartadas.length, maxQueue: CONFIG.maxQueue });
     }
 
     console.log('[Autopilot] 📩 Nova mensagem na fila:', chatId);
