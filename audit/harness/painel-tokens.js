@@ -46,12 +46,17 @@ const soNum = (s) => Number(String(s).replace(/[^\d]/g, '')) || 0;
     await http('POST', '/api/v2/ai/process', { chatId: 'painel-chat', message: msg, language: 'pt-BR', history: [] }, tk);
     await new Promise((r) => setTimeout(r, 800));
   }
-  // compra um pacote de tokens (confirma direto pelo serviço, sem passar por pagamento)
-  const topup = 50000;
+  // compra um pacote avulso REAL (confirma direto pelo serviço, sem passar por
+  // pagamento). Desde o P4 o cliente compra respostas e o painel mostra
+  // respostas; um pacote de verdade (pack_2000 = 2.000 respostas), e não um
+  // número solto de tokens, deixa o saldo acima de mil — só assim a checagem
+  // do ponto de milhar (7) prova alguma coisa.
+  let topup = 0;
   await http('POST', '/api/v1/tokens/balance', null, tk).catch(() => {}); // no-op defensivo
   try {
     await require(path.resolve(__dirname, '../../whatshybrid-backend/src/utils/uuid-wrapper.js')).initUUID();
     const svcTopup = require(path.resolve(__dirname, '../../whatshybrid-backend/src/services/TokenService.js'));
+    topup = svcTopup.TOKEN_PACKAGES.pack_2000.tokens;
     svcTopup.credit(ws, topup, 'topup', { invoice_id: 'painel-pack-1', description: 'pacote avulso (teste painel)' });
   } catch (e) { console.log('aviso: credit direto falhou (' + e.message + '), seguindo com o saldo atual'); }
   await new Promise((r) => setTimeout(r, 300));
@@ -75,15 +80,24 @@ const soNum = (s) => Number(String(s).replace(/[^\d]/g, '')) || 0;
   const consumo = db.prepare("SELECT COUNT(*) c, COALESCE(SUM(ABS(amount)),0) t FROM token_transactions WHERE workspace_id = ? AND type='consume'").get(ws);
   db.close();
 
-  // 1. saldo mostrado = saldo do banco (total - usado)
-  const saldoTela = soNum(await txt(p, 'tokens-balance'));
-  conf('saldo na tela = saldo do banco', saldoTela === bal.balance && bal.balance === credits.tokens_total - credits.tokens_used,
-    `tela=${saldoTela} api=${bal.balance} banco=${credits.tokens_total - credits.tokens_used}`);
+  // Desde o P4 a tela mostra RESPOSTAS, não tokens (dashboard.html:
+  // #tokens-balance = respostas.restantes; #tokens-sub = "de N respostas neste
+  // ciclo (Y% usado)"). O banco continua em tokens; a conversão aqui é a MESMA
+  // do backend (TokenService.getBalance): floor(tokens / tokens_por_resposta).
+  const tpr = bal.tokens_por_resposta;
+  const emResp = (t) => Math.floor(Math.max(0, t) / tpr);
+  const saldoBanco = credits.tokens_total - credits.tokens_used;
 
-  // 2. "de X tokens neste ciclo (Y% usado)"
+  // 1. saldo mostrado = saldo do banco (total - usado), em respostas
+  const saldoTela = soNum(await txt(p, 'tokens-balance'));
+  conf('saldo na tela = saldo do banco (em respostas)',
+    saldoTela === bal.respostas.restantes && bal.respostas.restantes === emResp(saldoBanco) && bal.balance === saldoBanco,
+    `tela=${saldoTela} api=${bal.respostas.restantes} banco=${emResp(saldoBanco)} (tokens: api=${bal.balance} banco=${saldoBanco})`);
+
+  // 2. "de X respostas neste ciclo (Y% usado)"
   const sub = await txt(p, 'tokens-sub');
-  conf('total do ciclo e % usado conferem', soNum(sub.split('tokens')[0]) === credits.tokens_total && new RegExp(`\\(${bal.utilization_pct}% usado\\)`).test(sub),
-    `sub="${sub}" total_banco=${credits.tokens_total} pct=${bal.utilization_pct}`);
+  conf('total do ciclo e % usado conferem', soNum(sub.split('respostas')[0]) === emResp(credits.tokens_total) && new RegExp(`\\(${bal.utilization_pct}% usado\\)`).test(sub),
+    `sub="${sub}" total_banco=${emResp(credits.tokens_total)} pct=${bal.utilization_pct}`);
 
   // 3 e 4. DASH-02 tirou do painel os cartões "Respostas (30d)",
   // "Chamadas à IA (30d)" e "Média por dia" — o dono pediu, por não confiar
@@ -106,12 +120,13 @@ const soNum = (s) => Number(String(s).replace(/[^\d]/g, '')) || 0;
 
   // 6. o topup comprado aparece no saldo (não some) e consta como "Compra avulsa" no histórico
   const historico = await p.evaluate(() => (document.getElementById('tokens-history-container')?.innerText || ''));
-  conf('compra de pacote reflete no saldo e no histórico', credits.tokens_purchased >= 50000 && saldoTela >= 50000 && /Compra avulsa/.test(historico),
-    `tokens_purchased=${credits.tokens_purchased} saldoTela=${saldoTela} historico_tem_compra=${/Compra avulsa/.test(historico)}`);
+  conf('compra de pacote reflete no saldo e no histórico',
+    topup > 0 && credits.tokens_purchased >= topup && saldoTela >= emResp(topup) && /Compra avulsa/.test(historico),
+    `tokens_purchased=${credits.tokens_purchased} pacote=${emResp(topup)} respostas saldoTela=${saldoTela} historico_tem_compra=${/Compra avulsa/.test(historico)}`);
 
   // 7. formatação brasileira (ponto de milhar) no saldo
   const saldoBruto = await txt(p, 'tokens-balance');
-  conf('saldo formatado em pt-BR (ponto de milhar)', /\d{1,3}(\.\d{3})+/.test(saldoBruto) || bal.balance < 1000,
+  conf('saldo formatado em pt-BR (ponto de milhar)', /\d{1,3}(\.\d{3})+/.test(saldoBruto) || bal.respostas.restantes < 1000,
     `mostrado="${saldoBruto}"`);
 
   await br.close();
