@@ -256,15 +256,16 @@ const waHtml = `<html><head></head><body><div id="main"><header><span title="Cli
   conf('servidor: tela mostra sessão conectada', /conectado|online|ativo|logado|sincroniza/i.test(backendTxt) && !/desconectado|offline/i.test(backendTxt.split('Sincronizar')[0] || backendTxt), `texto="${backendTxt.slice(0, 120)}"`);
   await shot('i-backend');
 
-  // ── popup: plano e estado ─────────────────────────────────────────────────
-  const pop = await ctx.newPage();
-  await pop.setViewportSize({ width: 400, height: 600 });
-  await pop.goto(`chrome-extension://${extId}/popup/popup.html`);
-  await pop.waitForTimeout(2500);
-  const popTxt = await pop.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' '));
-  const popBtns = await pop.evaluate(() => [...document.querySelectorAll('button, a, [role="button"]')].filter((x) => x.offsetParent !== null).length);
-  conf('popup: renderiza versão, status e ações', /v\d+\.\d+/.test(popTxt) && /status/i.test(popTxt) && popBtns >= 3, `botoes=${popBtns} texto="${popTxt.slice(0, 120)}"`);
-  if (OUT) await pop.screenshot({ path: path.join(OUT, 'i-popup.png') }).catch(() => {});
+  // ── popup: NÃO EXISTE MAIS ────────────────────────────────────────────────
+  // popup/popup.html foi removido por decisão do dono: fora do WhatsApp Web o
+  // clique no ícone leva AO WhatsApp, em vez de abrir uma janelinha cujos
+  // atalhos só funcionavam lá dentro. Este harness ainda tentava abri-lo e
+  // morria com ERR_FILE_NOT_FOUND. Agora garante que ele continua inexistente
+  // (mesma checagem do extensao-varredura.js) — se o popup voltar, acusa.
+  const manifestRodando = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
+  const semPopup = !fs.existsSync(path.join(extDir, 'popup', 'popup.html')) && !(manifestRodando.action || {}).default_popup;
+  conf('popup: continua removido (ícone leva ao WhatsApp)', semPopup,
+    semPopup ? 'sem popup/popup.html e sem action.default_popup' : 'o popup voltou a existir');
 
   await ctx.close();
   fs.rmSync(SCRATCH, { recursive: true, force: true });
