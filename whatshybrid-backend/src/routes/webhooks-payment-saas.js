@@ -187,7 +187,11 @@ async function activateWorkspaceSubscription({ workspaceId, plan, paymentId, amo
     }
   } catch (_) {}
   const nextBilling = new Date(baseForNext);
-  nextBilling.setDate(nextBilling.getDate() + 30);
+  // E1-5: o anual paga 12 meses de uma vez. Com +30 dias para todo ciclo, a
+  // fatura e o código da extensão venciam em 30 dias e, no dia 30, o cron de
+  // cobrança marcava o cliente anual como inadimplente.
+  if (ciclo === 'annual') nextBilling.setUTCMonth(nextBilling.getUTCMonth() + 12);
+  else nextBilling.setDate(nextBilling.getDate() + 30);
 
   // invoiceId pré-gerado pra que recordRedemption (fora da transaction
   // principal) consiga referenciar a invoice criada aqui.
