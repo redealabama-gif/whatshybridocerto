@@ -35,6 +35,24 @@ function getOwnerInfo(workspaceId) {
   }
 }
 
+/**
+ * Preço mensal que o link de cobrança vai cobrar: a MESMA tabela que o
+ * MercadoPagoService.createPreference usa (o link da 1ª cobrança sai mensal —
+ * BillingLinkService não passa ciclo). Antes cada listener tinha a própria
+ * tabela, { starter: 49.90, pro: 99.90 } com fallback 99.90, anterior ao
+ * Business: o cliente Business lia "R$ 99,90/mês" no e-mail e o link cobrava
+ * R$ 299,90 (E1-2). Plano sem preço → não manda e-mail com preço inventado.
+ */
+function precoMensalDoPlano(plan, evento) {
+  const { PLAN_PRICES } = require('../services/MercadoPagoService');
+  const preco = PLAN_PRICES[plan];
+  if (typeof preco !== 'number') {
+    logger.warn(`[EmailListener] ${evento}: plano "${plan}" sem preço em PLAN_PRICES — e-mail não enviado`);
+    return null;
+  }
+  return preco;
+}
+
 function setup() {
   if (initialized) return;
   initialized = true;
@@ -125,14 +143,14 @@ function setup() {
     try {
       const owner = getOwnerInfo(payload.workspace_id);
       if (!owner) return;
-      // Fase 2: alinhado com PLAN_PRICES do MercadoPagoService.
-      const planPrices = { starter: 49.90, pro: 99.90 };
+      const planPrice = precoMensalDoPlano(owner.plan, 'trial_ending');
+      if (planPrice === null) return;
       await emailService.sendTrialEnding({
         to: owner.email,
         name: owner.name,
         daysLeft: payload.days_left,
         plan: owner.plan,
-        planPrice: planPrices[owner.plan] || 99.90,
+        planPrice,
       });
     } catch (err) {
       logger.warn('[EmailListener] trial_ending failed:', err.message);
@@ -144,12 +162,13 @@ function setup() {
     try {
       const owner = getOwnerInfo(payload.workspace_id);
       if (!owner) return;
-      const planPrices = { starter: 49.90, pro: 99.90 };
+      const planPrice = precoMensalDoPlano(owner.plan, 'first_invoice_pending');
+      if (planPrice === null) return;
       await emailService.sendFirstInvoiceLink({
         to: owner.email,
         name: owner.name,
         plan: owner.plan,
-        planPrice: planPrices[owner.plan] || 99.90,
+        planPrice,
         paymentUrl: payload.payment_url,
         expiresAt: payload.expires_at,
         couponLabel: payload.coupon_label,
