@@ -40,7 +40,21 @@
   --t-lead:clamp(1.0625rem,.98rem + .4vw,1.1875rem);
   --t-h3:clamp(1.25rem,1.1rem + .7vw,1.5rem);
   --t-h2:clamp(2rem,1.3rem + 3.1vw,3.25rem);
-  --t-h1:clamp(2.9rem,1.5rem + 6.2vw,5.5rem);
+  /* O TETO caiu de 5,5rem para 4,5rem. Motivo medido, não gosto: a coluna do
+     hero tem 487px, e a 88px (5,5rem) o título "A IA que aprende a vender no
+     seu WhatsApp" quebrava em CINCO linhas — 422px só de título — e empurrava
+     os botões para fora da primeira tela.
+
+       teto     fonte   linhas   h1      CTA termina em   1366x768   1440x900
+       5,5rem    88px     5      422px        965px        estoura    estoura
+       5rem      80px     4      307px        850/874px    estoura    cabe
+       4,5rem    72px     3      207px        750px        cabe       cabe
+
+     4,5rem é o MENOR passo que cabe nas duas resoluções, e ainda conserta o
+     1366x768, que já estourava antes desta mudança de texto.
+     O mínimo e a inclinação não mudaram: em telas pequenas o teto nem é
+     alcançado, então o celular continua exatamente como estava. */
+  --t-h1:clamp(2.9rem,1.5rem + 6.2vw,4.5rem);
   --t-num:clamp(2rem,1.4rem + 2vw,3rem);
 
   /* Espaço: base 4 */
