@@ -68,6 +68,55 @@ chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
   .then(() => console.log('[WHL Background] ✅ Side panel set to open on action click'))
   .catch(e => console.warn('[WHL Background] setPanelBehavior failed:', e));
 
+// ===== CLIQUE NO ÍCONE DA EXTENSÃO =====
+// O manifest NÃO declara mais default_popup. Antes declarava, e o background
+// trocava o popup por aba: no WhatsApp Web punha '' (o Chrome então abre/fecha
+// o painel lateral sozinho, por causa do openPanelOnActionClick acima) e em
+// qualquer outra aba repunha 'popup/popup.html'. Resultado: clicar no ícone
+// fora do WhatsApp abria uma janelinha de atalhos que não serve para nada ali
+// — todos os recursos dela dependem do WhatsApp Web aberto, tanto que o
+// próprio popup mostrava "STATUS: Abra o WhatsApp Web" em vermelho.
+//
+// Agora não há popup em aba nenhuma. No WhatsApp Web nada muda: o painel
+// continua abrindo e fechando pelo próprio Chrome. Fora dele, o clique leva o
+// usuário ao WhatsApp Web — foca a aba que já existir, ou abre uma.
+//
+// A limpeza abaixo é necessária porque setPopup é PERSISTENTE: quem já usou a
+// versão antiga tem 'popup/popup.html' gravado no perfil, e só tirar do
+// manifest não apaga isso.
+chrome.action.setPopup({ popup: '' })
+  .catch((e) => console.warn('[WHL Background] limpar popup falhou:', e?.message));
+
+chrome.action.onClicked.addListener(async (tab) => {
+  try {
+    // No WhatsApp Web o Chrome já cuidou do painel (openPanelOnActionClick).
+    // Este ramo é defensivo: se por algum motivo o evento chegar aqui, abrimos
+    // o painel em vez de não fazer nada.
+    if (isWhatsAppWebURL(tab?.url)) {
+      if (chrome.sidePanel?.open && typeof tab.id === 'number') {
+        await chrome.sidePanel.open({ tabId: tab.id });
+      }
+      return;
+    }
+
+    // Fora do WhatsApp Web: levar o usuário até lá.
+    const abas = await chrome.tabs.query({ url: '*://web.whatsapp.com/*' });
+    if (abas.length > 0) {
+      const alvo = abas[0];
+      await chrome.tabs.update(alvo.id, { active: true });
+      if (typeof alvo.windowId === 'number') {
+        await chrome.windows.update(alvo.windowId, { focused: true });
+      }
+      console.log('[WHL Background] Ícone clicado fora do WhatsApp → foquei a aba existente');
+      return;
+    }
+    await chrome.tabs.create({ url: 'https://web.whatsapp.com/' });
+    console.log('[WHL Background] Ícone clicado fora do WhatsApp → abri o WhatsApp Web');
+  } catch (e) {
+    console.warn('[WHL Background] Erro ao tratar clique no ícone:', e?.message || e);
+  }
+});
+
 // ===== CORREÇÃO 5.3: BROADCAST DE MENSAGENS RECOVER =====
 // Message handlers consolidated into single listener below (see line ~194)
 
@@ -626,15 +675,8 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
   try {
     const tab = await chrome.tabs.get(activeInfo.tabId);
     
-    // BUG FIX 2: Set popup dynamically based on tab URL
-    if (isWhatsAppWebURL(tab.url)) {
-      // On WhatsApp: no popup, clicking icon opens side panel
-      await chrome.action.setPopup({ popup: '' });
-    } else {
-      // On other tabs: show popup
-      await chrome.action.setPopup({ popup: 'popup/popup.html' });
-    }
-    
+    // O popup foi removido (ver chrome.action.onClicked mais abaixo): fora do
+    // WhatsApp o clique leva o usuário AO WhatsApp, não abre janelinha.
     if (chrome.sidePanel && chrome.sidePanel.setOptions) {
       if (isWhatsAppWebURL(tab.url)) {
         // Enable side panel for WhatsApp Web tabs
@@ -663,15 +705,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   // Only act when URL changes
   if (changeInfo.url) {
     try {
-      // BUG FIX 2: Set popup dynamically based on URL change
-      if (isWhatsAppWebURL(changeInfo.url)) {
-        // On WhatsApp: no popup, clicking icon opens side panel
-        await chrome.action.setPopup({ popup: '' });
-      } else {
-        // On other tabs: show popup
-        await chrome.action.setPopup({ popup: 'popup/popup.html' });
-      }
-      
+      // Sem popup em nenhuma aba — ver chrome.action.onClicked mais abaixo.
       if (chrome.sidePanel && chrome.sidePanel.setOptions) {
         if (isWhatsAppWebURL(changeInfo.url)) {
           // Enable side panel for WhatsApp Web
