@@ -728,6 +728,8 @@ async function handleMercadoPagoWebhook(req, res) {
         events.emit('tokens.topup_confirmed', {
           workspace_id: workspaceId,
           tokens_added: pkg.tokens,
+          // o cliente comprou RESPOSTAS — é isso que o e-mail mostra (E1-3)
+          respostas_added: pkg.respostas,
           payment_id: paymentId,
         });
       } catch (_) {}

@@ -144,7 +144,8 @@ inject('../../src/services/MercadoPagoService', {
   getPayment: async () => state.paymentResult,
 });
 inject('../../src/services/TokenService', {
-  TOKEN_PACKAGES: { pkg_small: { tokens: 10000 } },
+  // mesmo formato dos pacotes reais: o cliente compra respostas (E1-3)
+  TOKEN_PACKAGES: { pkg_small: { tokens: 384000, respostas: 200 } },
   credit: (...args) => state.tokenCredits.push(args),
   resetMonthlyForPlan: (...args) => state.tokenResets.push(args),
 });
@@ -406,6 +407,9 @@ console.log('\n=== Webhook SaaS — ativação + idempotência (caminho do dinhe
   log(state.tokenCredits.length === 1, 'tokenpkg aprovado → credita tokens');
   log(state.invoiceInserts.length === 1, 'tokenpkg aprovado → cria invoice');
   log(state.events.some(e => e.name === 'tokens.topup_confirmed'), 'tokenpkg aprovado → emite tokens.topup_confirmed');
+  const topup = state.events.find(e => e.name === 'tokens.topup_confirmed');
+  log(!!topup && topup.payload.respostas_added === 200 && topup.payload.tokens_added === 384000,
+    'tokens.topup_confirmed leva as respostas compradas (o e-mail mostra respostas, não tokens)');
 
   // H13 — tokenpkg já creditado (idempotência) → não credita de novo
   reset();

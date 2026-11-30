@@ -455,37 +455,45 @@ class EmailService {
     return this.send({ to, subject, html });
   }
 
+  // `balance` e `total` em RESPOSTAS (a unidade que o cliente compra). Quem
+  // chama converte de tokens: utils/emailListeners.js, tokens.low_balance.
   async sendTokensLow({ to, name, balance, total, pct }) {
     const html = this._wrap({
-      title: `🪫 Seus tokens estão acabando`,
+      title: `🪫 Suas respostas da IA estão acabando`,
       preheader: `Restam ${pct}% do seu saldo de IA.`,
       body: `
         <p>Olá ${this._escape(name)},</p>
-        <p>Você usou <strong style="color:#fbbf24;">${100 - pct}%</strong> dos seus tokens deste mês.</p>
-        <p>Saldo atual: <strong>${balance.toLocaleString('pt-BR')}</strong> de ${total.toLocaleString('pt-BR')} tokens.</p>
+        <p>Você usou <strong style="color:#fbbf24;">${100 - pct}%</strong> das suas respostas da IA deste mês.</p>
+        <p>Saldo atual: <strong>${balance.toLocaleString('pt-BR')}</strong> de ${total.toLocaleString('pt-BR')} respostas.</p>
         <p>Para evitar interrupção do atendimento, considere comprar um pacote avulso.</p>
       `,
-      ctaLabel: 'Comprar mais tokens',
+      ctaLabel: 'Comprar mais respostas',
       ctaUrl: `${this.baseUrl}/dashboard.html#tokens`,
     });
 
-    return this.send({ to, subject: '🪫 Seus tokens estão acabando — Vórtex Pro', html });
+    return this.send({ to, subject: '🪫 Suas respostas da IA estão acabando — Vórtex Pro', html });
   }
 
-  async sendTokensExhausted({ to, name }) {
+  // `pacoteMinimo` = { respostas, reais } do pacote avulso mais barato à venda
+  // (TokenService.listarPacotes). Antes o texto dizia "a partir de R$ 19,00",
+  // preço que não existe.
+  async sendTokensExhausted({ to, name, pacoteMinimo = null }) {
+    const linhaPacote = pacoteMinimo
+      ? `<p>Você pode comprar pacotes avulsos a partir de ${pacoteMinimo.respostas.toLocaleString('pt-BR')} respostas por R$ ${pacoteMinimo.reais.toFixed(2).replace('.', ',')}.</p>`
+      : '<p>Você pode comprar um pacote avulso de respostas pelo painel.</p>';
     const html = this._wrap({
-      title: '🚫 Seus tokens acabaram',
+      title: '🚫 Suas respostas da IA acabaram',
       preheader: 'A IA está pausada. Compre um pacote para continuar.',
       body: `
         <p>Olá ${this._escape(name)},</p>
-        <p>Seus tokens de IA acabaram. A IA do Vórtex Pro está <strong style="color:#ef4444;">pausada</strong> até você comprar mais ou aguardar o início do próximo ciclo.</p>
-        <p>Você pode comprar pacotes avulsos a partir de R$ 19,00.</p>
+        <p>As respostas da IA do seu plano acabaram. A IA do Vórtex Pro está <strong style="color:#ef4444;">pausada</strong> até você comprar mais ou aguardar o início do próximo ciclo.</p>
+        ${linhaPacote}
       `,
-      ctaLabel: 'Comprar tokens agora',
+      ctaLabel: 'Comprar respostas agora',
       ctaUrl: `${this.baseUrl}/dashboard.html#tokens`,
     });
 
-    return this.send({ to, subject: '🚫 IA pausada: tokens esgotados — Vórtex Pro', html });
+    return this.send({ to, subject: '🚫 IA pausada: respostas esgotadas — Vórtex Pro', html });
   }
 }
 
