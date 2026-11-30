@@ -42,7 +42,11 @@ const srv = http.createServer((req, res) => {
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     const t = m.text();
-    if (RUIDO.test(t)) return;
+    // O erro de recurso do Chromium NÃO traz a URL no texto ("Failed to load
+    // resource: ... 404 (Not Found)"); ela vem em m.location().url. Testando
+    // só o texto, o 404 de /config.js nunca era reconhecido como ruído e o
+    // harness saía 1 em toda execução.
+    if (RUIDO.test(t) || RUIDO.test((m.location() || {}).url || '')) return;
     erros.push('console: ' + t);
   });
   page.on('requestfailed', (r) => {
