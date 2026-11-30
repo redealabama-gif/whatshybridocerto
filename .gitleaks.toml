@@ -28,4 +28,13 @@ stopwords = [
   "placeholder",
   "your-",
   "xxxxx",
+  # Fixtures dos testes de integração. Não dá para usar "test" nelas:
+  # config/index.js:15 (FORBIDDEN_SECRETS) recusa JWT_SECRET/WEBHOOK_SECRET
+  # com "test", "example", "placeholder"… — por isso os testes usam "abcdef"
+  # repetido e chaves "…-integration-…". Sem estes dois, o gitleaks acusava
+  # 5 falsos positivos (E0, 30/11). Marcadores estreitos de propósito: a
+  # pasta tests/ continua sendo varrida, e um segredo real colado num teste
+  # continua sendo pego.
+  "abcdef",
+  "integration",
 ]
