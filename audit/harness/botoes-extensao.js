@@ -160,8 +160,29 @@ const ESPIAO = () => {
         toast: [...document.querySelectorAll('[class*="toast"],[id*="toast"]')].some((t) => (t.textContent || '').trim()),
         modal: [...document.querySelectorAll('[class*="modal"],dialog')].some((m) => m.offsetParent !== null || m.open),
       })).catch(() => ({ url: antes, mut: 0, toast: false, modal: false }));
-      const reagiu = dep.url !== antes || dep.mut > 0 || dep.toast || dep.modal || req > 0
+      const avaliar = (d) => d.url !== antes || d.mut > 0 || d.toast || d.modal || req > 0
         || abasNovas > abasAntes || fileChooser > 0 || dialogos > dlgAntes;
+      let reagiu = avaliar(dep);
+
+      // SEGUNDA CHANCE antes de declarar morto. 500 ms não bastam para
+      // controle que faz ida e volta até o content script da aba do WhatsApp:
+      // "➕ Adicionar chat atual à lista" (ap_add_current_to_blacklist) chama
+      // getActiveChat e depois addToBlacklist, duas mensagens assíncronas, e
+      // aparecia como morto em 1 de cada 4 execuções — sempre com o handler
+      // intacto, dando retorno por addLogEntry nos quatro caminhos possíveis.
+      // Botão de verdade morto continua sem reagir depois de 2 s; o que muda
+      // é só parar de acusar o lento.
+      if (!reagiu) {
+        await page.waitForTimeout(1500);
+        const dep2 = await page.evaluate(() => ({
+          url: location.href,
+          mut: (window.__btn && window.__btn.mut) || 0,
+          toast: [...document.querySelectorAll('[class*="toast"],[id*="toast"]')].some((t) => (t.textContent || '').trim()),
+          modal: [...document.querySelectorAll('[class*="modal"],dialog')].some((m) => m.offsetParent !== null || m.open),
+        })).catch(() => dep);
+        reagiu = avaliar(dep2);
+      }
+
       if (!reagiu) {
         mortos.push({ rotulo, ...a });
         console.log(`  [MORTO] ${rotulo}  "${a.texto}"  id=${a.id}`);

@@ -29,12 +29,24 @@
     RETRY_DELAY: 2000,
     SYNC_STATE_KEY: 'whl_sync_state',
     
-    // Dados a serem sincronizados
+    // Dados a serem sincronizados.
+    //
+    // ⚠️ localKey TEM que ser a chave que o módulo REALMENTE grava em
+    // chrome.storage.local. Se divergir, o sync sobe e baixa uma chave vazia:
+    // nada quebra, nada avisa, e o dado só existe na máquina onde foi criado.
+    // Foi exatamente o que aconteceu — os módulos migraram para nomes com
+    // sufixo (_v1/_v2) e este mapa ficou nos nomes antigos. Seis módulos
+    // sincronizavam o vazio, CRM e Respostas rápidas entre eles.
+    //
+    // A fonte da verdade de cada nome é o próprio módulo (const STORAGE_KEY)
+    // e o contrato em utils/storage-keys.js. audit/harness/persistencia-matriz.js
+    // cruza as duas listas e acusa qualquer divergência nova.
     SYNC_MODULES: {
-      // FIX PEND-CRIT-002: Corrigido endpoint CRM sync (usar /api/v1/sync/crm ao invés de rotas individuais)
+      // whl_crm_data NÃO existia em arquivo nenhum do projeto; crm.js grava
+      // whl_crm_v2 (e é o que utils/storage-keys.js chama de CRM).
       crm: {
-        localKey: 'whl_crm_data',
-        endpoint: '/api/v1/sync/crm', // FIXED: Endpoint unificado para CRM (contacts + deals + pipeline)
+        localKey: 'whl_crm_v2',
+        endpoint: '/api/v1/sync/crm', // Endpoint unificado para CRM (contacts + deals + pipeline)
         priority: 'high'
       },
       // FIX PEND-CRIT-003: Corrigido endpoint Tasks sync
@@ -44,13 +56,15 @@
         endpoint: '/api/v1/sync/tasks', // FIXED: Era /api/v1/crm/tasks/sync (incorreto)
         priority: 'medium'
       },
+      // labels.js e crm.js gravam whl_labels_v2; whl_labels era o nome antigo.
       labels: {
-        localKey: 'whl_labels',
+        localKey: 'whl_labels_v2',
         endpoint: '/api/v1/sync/crm_labels', // Labels tem endpoint separado em CRM
         priority: 'low'
       },
+      // recover-dom.js grava whl_recover_history_v2.
       recover_history: {
-        localKey: 'whl_recover_history',
+        localKey: 'whl_recover_history_v2',
         endpoint: '/api/v1/sync/recover_history', // Endpoint recover-sync.js
         priority: 'high'
       },
@@ -60,8 +74,9 @@
         endpoint: '/api/v1/sync/ai_training_examples', // FIXED: Era /api/v1/ai/learn/examples/sync (não existe)
         priority: 'medium'
       },
+      // memory-system.js grava whl_memory_system; whl_ai_memory não existia.
       ai_memory: {
-        localKey: 'whl_ai_memory',
+        localKey: 'whl_memory_system',
         endpoint: '/api/v1/sync/ai_memory', // Endpoint memory.js
         priority: 'medium'
       },
@@ -70,8 +85,10 @@
       // payload { action:'sync', knowledge }. O DataSyncManager manda payload
       // genérico { module, data }, que esse endpoint rejeita com "Action
       // inválida". Sincronizar aqui era redundante E quebrado.
+      // quick-commands.js grava whl_quick_commands_v1; whl_quick_replies era
+      // só o nome no contrato antigo, que módulo nenhum usa.
       quick_replies: {
-        localKey: 'whl_quick_replies',
+        localKey: 'whl_quick_commands_v1',
         endpoint: '/api/v1/sync/templates',
         priority: 'low'
       },
@@ -114,8 +131,9 @@
         endpoint: '/api/v1/sync/ai_memory_advanced',
         priority: 'medium'
       },
+      // smart-replies.js grava whl_smart_replies_v2.
       smart_templates: {
-        localKey: 'whl_smart_templates',
+        localKey: 'whl_smart_replies_v2',
         endpoint: '/api/v1/sync/smart_templates',
         priority: 'low'
       },
@@ -126,6 +144,38 @@
         localKey: 'whl_ai_feedback_system',
         endpoint: '/api/v1/sync/ai_feedback',
         priority: 'low'
+      },
+
+      // ── Módulos que estavam FORA do sync e são obrigatórios ────────────
+      // O backend aceita qualquer nome em POST /api/v1/sync/:module (rota
+      // genérica, isolada por user_id em sync_data) — nenhuma rota nova é
+      // necessária.
+
+      // Equipe: membros, funções, permissões e vínculos. Era 100% local, ou
+      // seja, um administrador que cadastrasse cinco integrantes perdia os
+      // cinco ao trocar de computador.
+      team: {
+        localKey: 'whl_team_system_v1',
+        endpoint: '/api/v1/sync/team',
+        priority: 'high'
+      },
+
+      // Autopiloto: configuração de autonomia, horário de trabalho, limites,
+      // confiança mínima. O cliente ajusta uma vez e espera reencontrar
+      // ajustado — era local.
+      autopilot_config: {
+        localKey: 'whl_autopilot_config',
+        endpoint: '/api/v1/sync/autopilot_config',
+        priority: 'high'
+      },
+
+      // Conversas em que o autopiloto NÃO deve responder. Perder esta lista
+      // ao trocar de máquina é pior que perder configuração: o autopiloto
+      // passa a responder quem o dono mandou não responder.
+      autopilot_blacklist: {
+        localKey: 'whl_autopilot_blacklist',
+        endpoint: '/api/v1/sync/autopilot_blacklist',
+        priority: 'high'
       }
     }
   };
