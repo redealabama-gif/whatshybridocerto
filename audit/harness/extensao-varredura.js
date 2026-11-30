@@ -103,22 +103,21 @@ const waHtml = `<html><head></head><body><div id="main"><header><span title="Cli
     relatorio.push({ tela: `sidepanel/${view}`, trocou, ...info, erros: [...new Set(erros)] });
   }
 
-  // ── Popup ──────────────────────────────────────────────────────────────────
-  erros.length = 0;
-  const pop = await ctx.newPage();
-  const errosPop = [];
-  pop.on('pageerror', (e) => errosPop.push(String(e.message).slice(0, 180)));
-  pop.on('console', (m) => { if (m.type() === 'error') errosPop.push('console: ' + m.text().slice(0, 180)); });
-  await pop.setViewportSize({ width: 400, height: 600 });
-  await pop.goto(`chrome-extension://${extId}/popup/popup.html`);
-  await pop.waitForTimeout(3000);
-  const infoPop = await pop.evaluate(() => ({
-    botoes: [...document.querySelectorAll('button')].filter((x) => x.offsetParent !== null).length,
-    campos: [...document.querySelectorAll('input, textarea, select')].filter((x) => x.offsetParent !== null).length,
-    texto: (document.body.innerText || '').trim().slice(0, 120),
-  }));
-  if (OUT) await pop.screenshot({ path: path.join(OUT, 'popup.png') }).catch(() => {});
-  relatorio.push({ tela: 'popup', ...infoPop, erros: [...new Set(errosPop)] });
+  // ── Popup: NÃO EXISTE MAIS ─────────────────────────────────────────────────
+  // popup/popup.html foi removido. O manifest não declara default_popup e o
+  // clique no ícone, fora do WhatsApp Web, leva o usuário AO WhatsApp em vez
+  // de abrir uma janelinha de atalhos que não funcionava fora dele.
+  // Em vez de varrer a tela, aqui se garante que ela continua inexistente —
+  // se alguém reintroduzir o popup, esta checagem acusa.
+  {
+    const semPopup = !fs.existsSync(path.join(SRC_EXT, 'popup', 'popup.html'));
+    relatorio.push({
+      tela: 'popup (removido)',
+      botoes: 0, campos: 0,
+      texto: semPopup ? 'arquivo não existe, como esperado' : 'popup/popup.html VOLTOU a existir',
+      erros: semPopup ? [] : ['popup/popup.html voltou a existir — o ícone deve levar ao WhatsApp, não abrir popup'],
+    });
+  }
 
   // ── Página CRM ─────────────────────────────────────────────────────────────
   const crm = await ctx.newPage();
