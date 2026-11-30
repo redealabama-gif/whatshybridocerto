@@ -105,6 +105,15 @@ async function webpNitido(navegador, origem, saida, largura, qualidade) {
   const pagina = await navegador.newPage();
   try {
     await pagina.goto('file://' + origem, { waitUntil: 'load' });
+    // O corpo deste callback NÃO roda no Node: o Playwright serializa a função
+    // e executa DENTRO da página, onde `document` existe. O ESLint do backend
+    // está configurado para Node e não tem como saber disso — acusava
+    // no-undef aqui e deixou o job de Lint do CI vermelho na main de 23/11 em
+    // diante. A diretiva abaixo vale para o arquivo inteiro (o ESLint não tem
+    // diretiva de global por bloco), mas declara SÓ `document` — e não o
+    // ambiente de navegador inteiro, que liberaria `window`, `location` etc. no
+    // resto do arquivo, que é Node de verdade.
+    /* global document */
     const b64 = await pagina.evaluate(async ([larg, q]) => {
       const img = document.querySelector('img');
       await img.decode();
