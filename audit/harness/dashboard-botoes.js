@@ -6,6 +6,15 @@
  * que acontece (navegação, modal, nada).
  *
  * Uso: node audit/harness/dashboard-botoes.js [baseUrl]
+ *
+ * SUPERADO (E0, 30/11) — use botoes-todas-paginas.js para dizer se um botão
+ * do painel funciona. Este diagnóstico do DASH-01 não tem asserção (sai 0
+ * sempre) e só reconhece reação por navegação/modal: "Ir para extensão →"
+ * (data-act="switchTab", troca de aba) e "Instalar agora" (listener em
+ * dashboard.html) aparecem como "[NADA ACONTECEU]" sem estarem mortos — a
+ * varredura nova conta mudança de DOM, rede, diálogo e aba nova, e não acusa
+ * nenhum dos dois. Os "[NÃO ACHEI]" são nomes de antes da troca de tokens
+ * por respostas (P4). Fica como ferramenta de depuração, não como sinal.
  */
 const { chromium } = require('playwright');
 
