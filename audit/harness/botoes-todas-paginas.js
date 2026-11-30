@@ -71,6 +71,11 @@ const MARCAR = () => {
       texto: (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 42) || el.getAttribute('aria-label') || el.id || '(sem texto)',
       id: el.id || '', href: el.getAttribute('href'), act: el.getAttribute('data-act'),
       disabled: el.disabled === true,
+      // logotipo da barra do Swagger UI (api-docs.html): <a class="link"> sem
+      // href, desenhado pela biblioteca — não tem ação por desenho
+      // (só o <a>: os <button> da mesma barra — "Explore", modo escuro —
+      // reagem e continuam sendo clicados)
+      swaggerLogo: el.tagName === 'A' && !el.getAttribute('href') && !!el.closest('#swagger-ui .topbar'),
     });
   });
   return vistos;
@@ -140,6 +145,12 @@ const MARCAR = () => {
 
         if (/^(mailto:|tel:)/i.test(href)) { externos.push({ rot, ...alvo, nota: 'mailto/tel — depende de app de e-mail no computador do cliente' }); continue; }
         if (/^https?:\/\//i.test(href) && !href.startsWith(BASE)) { externos.push({ rot, ...alvo, nota: 'link externo' }); continue; }
+        // Componente de terceiro, não código nosso. Até 30/11 ele nem aparecia:
+        // a CDN do Swagger era bloqueada neste ambiente e api-docs.html não
+        // renderizava nada. Com a página de pé, o logotipo (sem href, sem
+        // ação por desenho) era contado como botão morto. Fica listado aqui,
+        // à vista, em vez de sumir.
+        if (alvo.swaggerLogo) { externos.push({ rot, ...alvo, texto: '(logotipo do Swagger UI)', nota: 'componente de terceiro — logotipo sem ação por desenho' }); continue; }
 
         // Link para outra página do site: confere o destino por HTTP.
         if (href && href !== '#' && !href.startsWith('#') && !/^javascript:/i.test(href)) {
