@@ -28,8 +28,10 @@ const recoverStorage = new Map();
  */
 router.post('/sync', async (req, res) => {
     try {
-        const { userId, messages } = req.body;
-        
+        const { messages } = req.body;
+        // E2-2: sempre o usuário do token, nunca o do corpo.
+        const userId = req.userId;
+
         if (!userId || !Array.isArray(messages)) {
             return res.status(400).json({ 
                 success: false, 
@@ -74,8 +76,10 @@ router.post('/sync', async (req, res) => {
  */
 router.get('/messages', async (req, res) => {
     try {
-        const { userId, since = 0, limit = 100 } = req.query;
-        
+        const { since = 0, limit = 100 } = req.query;
+        // E2-2: sempre o usuário do token, nunca o da query.
+        const userId = req.userId;
+
         if (!userId) {
             return res.status(400).json({ 
                 success: false, 
@@ -115,8 +119,9 @@ router.get('/messages', async (req, res) => {
  */
 router.delete('/clear', async (req, res) => {
     try {
-        const { userId } = req.body;
-        
+        // E2-2: sempre o usuário do token, nunca o do corpo.
+        const userId = req.userId;
+
         if (!userId) {
             return res.status(400).json({ 
                 success: false, 

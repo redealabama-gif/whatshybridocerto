@@ -52,8 +52,8 @@ if (!fs.existsSync(RECOVER_DIR)) {
  */
 router.post('/sync', async (req, res) => {
   try {
-    const { messages, timestamp, userId } = req.body;
-    
+    const { messages, timestamp } = req.body;
+
     if (!messages || !Array.isArray(messages)) {
       return res.status(400).json({ error: 'Messages array required' });
     }
@@ -64,8 +64,10 @@ router.post('/sync', async (req, res) => {
     }
     
     // AUDIT-NEW-001: Sanitizar userId para prevenir path traversal
-    const safeUserId = String(userId || req.userId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
-    
+    // E2-2: SEMPRE o usuário do token. O userId do corpo vinha antes dele e
+    // deixava uma conta gravar o "histórico" de outra.
+    const safeUserId = String(req.userId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+
     // Salvar no arquivo por usuário/sessão
     const filename = `recover_${safeUserId}_${Date.now()}.json`;
     const filepath = path.join(RECOVER_DIR, filename);
@@ -100,14 +102,16 @@ router.post('/sync', async (req, res) => {
  */
 router.get('/history', async (req, res) => {
   try {
-    const { userId, limit = 100 } = req.query;
-    
+    const { limit = 100 } = req.query;
+
     // AUDIT-NEW-001: Sanitizar userId para prevenir path traversal
-    const safeUserId = String(userId || req.userId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
-    
-    // Listar arquivos de recover
+    // E2-2: SEMPRE o usuário do token. Com o userId da query, qualquer conta
+    // lia as mensagens apagadas de outra — e por prefixo, sem nem saber o id.
+    const safeUserId = String(req.userId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+
+    // Listar arquivos de recover (nome exato: "recover_<usuário>_<data>.json")
     const files = fs.readdirSync(RECOVER_DIR)
-      .filter(f => f.startsWith(`recover_${safeUserId}`))
+      .filter(f => f.startsWith(`recover_${safeUserId}_`))
       .sort()
       .reverse();
     
