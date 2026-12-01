@@ -62,31 +62,26 @@
    * Carrega tarefas
    */
   async function loadTasks() {
-    return new Promise(async (resolve) => {
-      // Primeiro, tentar carregar do backend
-      try {
-        const response = await syncWithBackend();
-        if (response && response.success) {
-          const data = response.data;
-          state.tasks = data.tasks || [];
-
-          // Salvar local como cache
-          await saveToLocalStorage();
-          console.log('[Tasks] ✅ Dados carregados do backend:', state.tasks.length, 'tarefas');
-          resolve();
-          return;
-        }
-      } catch (error) {
-        console.warn('[Tasks] ⚠️ Falha ao carregar do backend, usando cache local:', error.message);
-      }
-
-      // Fallback: carregar do storage local
+    // E3-8: o que está neste navegador vem PRIMEIRO. Antes, o painel
+    // sincronizava antes de ler o local (enviava a lista vazia) e adotava a
+    // lista do servidor: sem o servidor em dia, as tarefas sumiam; e a cópia
+    // do servidor não guarda contato, lembrete e devolve due_date (não
+    // dueDate) — prazo, contato e lembrete sumiam a cada abertura.
+    await new Promise(resolve => {
       chrome.storage.local.get([STORAGE_KEY], result => {
         state.tasks = result[STORAGE_KEY] || [];
-        console.log('[Tasks] ℹ️ Dados carregados do cache local');
+        console.log('[Tasks] ℹ️ Dados carregados do navegador');
         resolve();
       });
     });
+
+    // Depois, espelha no servidor (sem internet, fica o local).
+    try {
+      await syncWithBackend();
+      console.log('[Tasks] ✅ Dados enviados ao servidor');
+    } catch (error) {
+      console.warn('[Tasks] ⚠️ Falha ao sincronizar com backend, usando dados locais:', error.message);
+    }
   }
 
   async function saveToLocalStorage() {
@@ -161,17 +156,32 @@
 
         const data = await response.json();
 
-        // Mesclar dados do servidor
-        if (data.success && data.data) {
-          // Usar dados do servidor como fonte da verdade
-          state.tasks = data.data.tasks || state.tasks;
-        }
+        // E3-8: as tarefas do servidor NÃO substituem as daqui — lá fica uma
+        // cópia parcial (sem contato e lembrete, com outros nomes de campo, e
+        // que nunca apaga). Entre computadores, as tarefas viajam inteiras
+        // pelo DataSyncManager (junção em três vias).
 
         resolve(data);
       } catch (error) {
         reject(error);
       }
     });
+  }
+
+  // E3-8: a cópia do servidor só insere/atualiza — o que é apagado aqui tem de
+  // ser apagado lá também. Sem internet, fica para a próxima: aqui a tarefa
+  // já saiu e não volta.
+  async function apagarNoServidor(caminho) {
+    try {
+      const r = await chrome.storage.local.get(['whl_backend_url', 'backend_url', 'whl_backend_config', 'whl_auth_token', 'backend_token']);
+      const backendUrl = r.whl_backend_url || r.backend_url || (r.whl_backend_config && r.whl_backend_config.url);
+      const token = r.whl_auth_token || r.backend_token || (r.whl_backend_config && r.whl_backend_config.token);
+      if (!backendUrl || !token) return;
+      await fetch(`${backendUrl}${caminho}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      }).catch(() => {});
+    } catch (_) { /* best-effort */ }
   }
 
   // Sincronização periódica (a cada 5 minutos)
@@ -276,6 +286,7 @@
   async function deleteTask(id) {
     state.tasks = state.tasks.filter(t => t.id !== id);
     await saveTasks();
+    await apagarNoServidor(`/api/v1/tasks/${encodeURIComponent(id)}`);
     if (window.EventBus) {
       window.EventBus.emit('tasks:changed', { kind: 'deleted', id });
     }
