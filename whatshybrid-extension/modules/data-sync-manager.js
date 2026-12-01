@@ -160,6 +160,17 @@
         priority: 'high'
       },
 
+      // E3-11: a lista que o administrador cadastra na tela "Sistema de
+      // Equipe" do painel (team-system-simple.js) fica em whl_team_simple_v1 —
+      // "team" acima é outra coisa (papéis e atribuições do TeamSystem). Sem
+      // esta entrada, a equipe cadastrada no painel não chegava ao outro
+      // computador.
+      team_simple: {
+        localKey: 'whl_team_simple_v1',
+        endpoint: '/api/v1/sync/team_simple',
+        priority: 'high'
+      },
+
       // Autopiloto: configuração de autonomia, horário de trabalho, limites,
       // confiança mínima. O cliente ajusta uma vez e espera reencontrar
       // ajustado — era local.

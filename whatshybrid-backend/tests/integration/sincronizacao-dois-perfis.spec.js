@@ -9,7 +9,8 @@
  * os dados no formato que cada módulo grava (crm.js, quick-actions-injector.js,
  * quick-commands.js, team-system.js, smartbot-autopilot-v2.js).
  *
- * Para cada um dos 7 módulos obrigatórios:
+ * Para cada um dos módulos obrigatórios (os 7 e, desde a E3-11, a equipe do
+ * painel — team_simple):
  *   1. ida e volta: o que A grava, B recebe igual;
  *   2. exclusão: o que A apaga não volta (nem em A nem em B);
  *   3. adições simultâneas: A e B acrescentam coisas diferentes — as duas ficam;
@@ -253,6 +254,45 @@ const MODULOS = {
       members: d.members.map((m) => (m.id === id ? { ...m, role: valor } : m)),
     }),
     valor: (d, id) => (d.members.find((m) => m.id === id) || {}).role,
+  },
+  team_simple: {
+    // a tela "Sistema de Equipe" do painel (team-system-simple.js#addMember)
+    chave: 'whl_team_simple_v1',
+    base: () => ({
+      members: [
+        {
+          id: 'member_1',
+          name: 'Bia',
+          phone: '5511988887777',
+          selected: false,
+          messagesSent: 0,
+          addedAt: 1,
+        },
+      ],
+      senderName: 'Loja',
+      totalSent: 0,
+    }),
+    ids: (d) => d.members.map((m) => m.id),
+    tirar: (d, id) => ({ ...d, members: d.members.filter((m) => m.id !== id) }),
+    por: (d, id) => ({
+      ...d,
+      members: [
+        ...d.members,
+        {
+          id,
+          name: `Pessoa ${id}`,
+          phone: `55119${id.length}${n}`,
+          selected: false,
+          messagesSent: 0,
+          addedAt: 2,
+        },
+      ],
+    }),
+    editar: (d, id, valor) => ({
+      ...d,
+      members: d.members.map((m) => (m.id === id ? { ...m, name: valor } : m)),
+    }),
+    valor: (d, id) => (d.members.find((m) => m.id === id) || {}).name,
   },
   autopilot_config: {
     chave: 'whl_autopilot_config',
