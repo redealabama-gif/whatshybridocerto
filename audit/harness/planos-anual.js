@@ -42,7 +42,11 @@ const srv = http.createServer((req, res) => {
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     const t = m.text();
-    if (RUIDO.test(t)) return;
+    // O erro de recurso do Chromium NÃO traz a URL no texto ("Failed to load
+    // resource: ... 404 (Not Found)"); ela vem em m.location().url. Testando
+    // só o texto, o 404 de /config.js nunca era reconhecido como ruído e o
+    // harness saía 1 em toda execução.
+    if (RUIDO.test(t) || RUIDO.test((m.location() || {}).url || '')) return;
     erros.push('console: ' + t);
   });
   page.on('requestfailed', (r) => {
@@ -153,6 +157,12 @@ const srv = http.createServer((req, res) => {
   const nomesMob = await mob.locator('.pricing-grid .plan h3').allTextContents();
   ok(nomesMob.length === 4, '9) celular não mostra os 4 cards');
   await mob.screenshot({ path: (process.argv[2] || '.') + '/planos-celular.png', fullPage: false });
+  // Fecha a aba do celular ANTES do print do desktop. Com as duas abertas, cada
+  // uma desenhando o globo, o robô 3D e o shader do hero em WebGL — que aqui é
+  // renderizado por CPU (SwiftShader) —, o #pricing da aba desktop nunca fica
+  // "estável" para o Playwright e o print estoura 30 s (2 de 2 execuções em
+  // 30/11). Com a aba do celular fechada, o mesmo print sai em ~1,3 s.
+  await mob.close();
 
   // print do desktop no anual
   await page.locator('#pricing').scrollIntoViewIfNeeded();

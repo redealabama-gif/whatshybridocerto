@@ -260,11 +260,12 @@
         return Object.values(tasks).filter(task => {
             if (!task) return false;
 
-            // Filtrar por status se configurado
-            if (settings.showOnlyPending && task.completed) return false;
+            // Filtrar por status se configurado. E3-9: a tela de Tarefas
+            // marca status e grava contactPhone (não completed/contactId).
+            if (settings.showOnlyPending && (task.completed || task.status === 'completed' || task.status === 'cancelled')) return false;
 
             // Verificar se a tarefa está associada ao chat
-            const taskPhone = (task.contactId || task.phone || '').replace('@c.us', '').replace('@g.us', '');
+            const taskPhone = String(task.contactId || task.contactPhone || task.phone || '').replace('@c.us', '').replace('@g.us', '');
             return taskPhone === phone || task.contactId === chatId;
         });
     }
@@ -286,7 +287,7 @@
         return chatTasks.filter(t => {
             if (!t.dueDate) return false;
             const due = new Date(t.dueDate).getTime();
-            return due < now && !t.completed;
+            return due < now && !t.completed && t.status !== 'completed' && t.status !== 'cancelled';
         });
     }
 

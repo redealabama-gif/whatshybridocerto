@@ -228,19 +228,29 @@ async function cadastroAteResumo(p, { plano, cupom = false }) {
     await ctx.close();
   }
 
-  // 12. A página inicial não vende plano anual: a cobrança (cadastro e
-  //     MercadoPago) é só mensal — anunciar "Anual -20%" seria promessa falsa.
+  // 12. Os planos da página inicial são os planos reais, sem promessa falsa.
+  //     Nasceu no PLN-02, quando a home anunciava "Anual -20%" e não existia
+  //     cobrança anual. Depois disso o dono criou o Business (P2, R$ 299,90)
+  //     e a cobrança anual de verdade (P3: paga 10 meses, usa 12 —
+  //     MESES_COBRADOS_NO_ANUAL), anunciada como "2 meses grátis". O que
+  //     continua proibido é o desconto inventado de 20%. A conta do anual
+  //     (preços, notas, links do cadastro) é conferida em planos-anual.js.
   {
     const { ctx, p } = await novaPagina(br);
     await p.goto(`${B}/index.html`, { waitUntil: 'domcontentloaded' });
     const precos = await p.evaluate(() => {
       const sec = document.getElementById('pricing');
       const texto = sec ? sec.innerText.replace(/\s+/g, ' ') : '';
-      // \b: "manual" contém "anual" — só a palavra inteira conta
-      return { anual: /\banual\b|\/\s*ano\b|por ano|Economize/i.test(texto), valores: [...(sec || document).querySelectorAll('.plan-price-value')].map((el) => el.textContent.trim()) };
+      const selo = sec && sec.querySelector('.pricing-toggle-badge');
+      return {
+        valores: [...(sec || document).querySelectorAll('.plan-price-value')].map((el) => el.textContent.trim()),
+        selo: selo ? selo.textContent.trim() : '',
+        descontoInventado: /[-−–]\s*20\s*%|20\s*%\s*(off|de desconto)/i.test(texto),
+      };
     });
-    registrar('página inicial não anuncia plano anual (só existe cobrança mensal)',
-      !precos.anual && precos.valores.join(',') === '0,49,90,99,90', JSON.stringify(precos));
+    registrar('página inicial: os 4 planos reais (mensal) e o anual como ele é ("2 meses grátis")',
+      precos.valores.join('|') === '0|49,90|99,90|299,90' && /2 meses gr[aá]tis/i.test(precos.selo) && !precos.descontoInventado,
+      JSON.stringify(precos));
     await ctx.close();
   }
 

@@ -359,6 +359,31 @@
     storage.set(BLACKLIST_STORAGE_KEY, [...state.blacklist]);
   }
 
+  // E3-10: lista negra e configuração que chegam por outro caminho (a
+  // restauração traz o que o dono ajustou no outro computador) valem na hora.
+  // Antes, o autopiloto seguia respondendo a conversa bloqueada lá até esta
+  // página recarregar, e o próximo ajuste daqui desfazia o que tinha chegado.
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local') return;
+      if (changes[BLACKLIST_STORAGE_KEY]) {
+        let lista = changes[BLACKLIST_STORAGE_KEY].newValue;
+        if (typeof lista === 'string') {
+          try { lista = JSON.parse(lista); } catch (_) { lista = []; }
+        }
+        state.blacklist = new Set(Array.isArray(lista) ? lista : []);
+      }
+      if (changes[CONFIG_STORAGE_KEY]) {
+        const salvo = changes[CONFIG_STORAGE_KEY].newValue;
+        if (salvo && typeof salvo === 'object') {
+          for (const k of PERSISTED_KEYS) {
+            if (k in salvo) CONFIG[k] = salvo[k];
+          }
+        }
+      }
+    });
+  }
+
   async function loadRateLimits() {
     try {
       const saved = await storage.get('whl_autopilot_rate_limits');

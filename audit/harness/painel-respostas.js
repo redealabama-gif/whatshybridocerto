@@ -26,9 +26,13 @@ async function criarConta(plano) {
   page.on('pageerror', e => erros.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' && !/favicon|config\.js/.test(m.text())) erros.push('console: ' + m.text()); });
 
-  await page.goto(BASE + '/dashboard.html', { waitUntil: 'domcontentloaded' });
-  // js/futuristic.js:60 — api.getToken() lê localStorage['wh_jwt']
-  await page.evaluate((t) => localStorage.setItem('wh_jwt', t), conta.token);
+  // js/futuristic.js:60 — api.getToken() lê localStorage['wh_jwt']. O token
+  // entra ANTES do primeiro script da página (addInitScript), como no
+  // painel-tokens.js. Antes o harness abria o painel uma vez SEM sessão só
+  // para ter onde gravar o localStorage, e os 6 401 dessa carga (auth/me,
+  // tokens/balance, subscription, …) contavam como erro de página — o
+  // harness saía 1 com todas as checagens passando.
+  await page.addInitScript((t) => { try { localStorage.setItem('wh_jwt', t); } catch (_) {} }, conta.token);
   await page.goto(BASE + '/dashboard.html', { waitUntil: 'load' });
   await page.waitForTimeout(2000);
 

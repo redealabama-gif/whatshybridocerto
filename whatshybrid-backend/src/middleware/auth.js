@@ -336,8 +336,20 @@ function apiKeyAuth(req, res, next) {
   next();
 }
 
+/**
+ * E3-1: esquece as sessões em cache de um usuário. Sem isto, depois de excluir
+ * a conta o mesmo token seguia valendo até o cache vencer (SESSION_CACHE_TTL),
+ * porque o cache guardava o usuário ainda "active".
+ */
+function forgetUserSessions(userId) {
+  for (const [key, entry] of sessionCache) {
+    if (entry && entry.user && entry.user.id === userId) sessionCache.delete(key);
+  }
+}
+
 module.exports = {
   authenticate,
+  forgetUserSessions,
   noteExtensionSession, // LIC-02
   optionalAuth,
   authorize,

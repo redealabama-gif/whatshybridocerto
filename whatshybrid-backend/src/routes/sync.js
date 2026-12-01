@@ -17,9 +17,16 @@ const { authenticate } = require('../middleware/auth');
 // e cada router.<verb>(path, undefined, ...) crashava no boot.
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const logger = require('../utils/logger');
+const { merge3 } = require('../utils/merge3');
 
 // Aplicar autenticação a todas as rotas
 router.use(authenticate);
+
+// E3-4: last_modified é a VERSÃO do registro — a extensão guarda a última que
+// viu e o servidor acusa conflito quando a atual é maior. Por isso ela sempre
+// cresce, mesmo com duas gravações no mesmo milissegundo ou com o relógio do
+// servidor voltando (ajuste de NTP); senão a 2ª gravação apagava a 1ª.
+const proximaVersao = (anterior) => Math.max(Date.now(), (Number(anterior) || 0) + 1);
 
 // ============================================
 // v9.5.5: AI MEMORY EVENTS (Leão pattern)
@@ -192,15 +199,16 @@ router.post('/import', asyncHandler(async (req, res) => {
   for (const [module, data] of Object.entries(modules)) {
     // Verificar se já existe
     const existing = await db.get(`
-      SELECT id FROM sync_data WHERE user_id = ? AND module = ?
+      SELECT id, last_modified FROM sync_data WHERE user_id = ? AND module = ?
     `, [userId, module]);
 
     if (existing) {
+      const versao = proximaVersao(existing.last_modified);
       await db.run(`
         UPDATE sync_data
         SET data = ?, last_modified = ?, updated_at = ?
         WHERE id = ?
-      `, [JSON.stringify(data), now, now, existing.id]);
+      `, [JSON.stringify(data), versao, versao, existing.id]);
     } else {
       const id = uuidv4();
       await db.run(`
@@ -276,7 +284,7 @@ router.delete('/:module/all', asyncHandler(async (req, res) => {
 router.post('/:module', asyncHandler(async (req, res) => {
   const userId = req.user.id;
   const { module } = req.params;
-  const { data, lastSync, timestamp } = req.body;
+  const { data, lastSync, timestamp, base } = req.body;
   
   if (!data) {
     throw new AppError('Dados não fornecidos', 400);
@@ -289,7 +297,7 @@ router.post('/:module', asyncHandler(async (req, res) => {
     WHERE user_id = ? AND module = ?
   `, [userId, module]);
   
-  const now = Date.now();
+  const now = proximaVersao(existing && existing.last_modified);
   let mergeNeeded = false;
   let mergedData = data;
   
@@ -300,7 +308,15 @@ router.post('/:module', asyncHandler(async (req, res) => {
       
       try {
         const backendData = JSON.parse(existing.data);
-        mergedData = mergeData(backendData, data);
+        // E3-3: com a "base" (o dado da última vez que este computador e o
+        // servidor concordaram), junta em três vias: exclusões propagam e as
+        // mudanças dos dois lados ficam. E3-5: sem base (extensão antiga, ou
+        // 1ª sincronização depois de atualizar), une tudo — nada some; no
+        // mesmo campo, vale o que já estava aqui (um computador desatualizado
+        // não desfaz o que os outros gravaram). A junção antiga
+        // ({ ...servidor, ...cliente }) trocava a lista inteira de contatos
+        // (CRM) e de membros (equipe) pela do cliente.
+        mergedData = base !== undefined ? merge3(base, data, backendData) : merge3(undefined, backendData, data);
       } catch (e) {
         logger.warn('[SyncRoutes] Erro ao mesclar dados:', e);
         mergedData = data;
@@ -337,7 +353,7 @@ router.delete('/:module/:itemId', asyncHandler(async (req, res) => {
   const { module, itemId } = req.params;
 
   const record = await db.get(`
-    SELECT id, data
+    SELECT id, data, last_modified
     FROM sync_data
     WHERE user_id = ? AND module = ?
   `, [userId, module]);
@@ -352,11 +368,12 @@ router.delete('/:module/:itemId', asyncHandler(async (req, res) => {
     if (Array.isArray(data)) {
       data = data.filter(item => (item.id || item.key) !== itemId);
 
+      const versao = proximaVersao(record.last_modified);
       await db.run(`
         UPDATE sync_data
         SET data = ?, last_modified = ?, updated_at = ?
         WHERE id = ?
-      `, [JSON.stringify(data), Date.now(), Date.now(), record.id]);
+      `, [JSON.stringify(data), versao, versao, record.id]);
     }
   } catch (e) {
     logger.error('[SyncRoutes] Erro ao deletar item:', e);
@@ -368,43 +385,5 @@ router.delete('/:module/:itemId', asyncHandler(async (req, res) => {
     message: 'Item deletado'
   });
 }));
-
-// ============================================
-// HELPER: Mesclar dados
-// ============================================
-function mergeData(backendData, clientData) {
-  // Se ambos são arrays, mesclar por ID
-  if (Array.isArray(backendData) && Array.isArray(clientData)) {
-    const merged = new Map();
-    
-    // Adicionar itens do backend
-    for (const item of backendData) {
-      const id = item.id || item.key || JSON.stringify(item);
-      merged.set(id, item);
-    }
-    
-    // Adicionar/atualizar com itens do cliente
-    for (const item of clientData) {
-      const id = item.id || item.key || JSON.stringify(item);
-      const existing = merged.get(id);
-      
-      // Se não existe ou o cliente tem versão mais recente, usar do cliente
-      if (!existing || 
-          (item.updatedAt && existing.updatedAt && item.updatedAt > existing.updatedAt)) {
-        merged.set(id, item);
-      }
-    }
-    
-    return Array.from(merged.values());
-  }
-  
-  // Se são objetos, mesclar propriedades
-  if (typeof backendData === 'object' && typeof clientData === 'object') {
-    return { ...backendData, ...clientData };
-  }
-  
-  // Caso contrário, usar dados do cliente
-  return clientData;
-}
 
 module.exports = router;

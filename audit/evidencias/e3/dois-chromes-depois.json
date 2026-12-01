@@ -1,0 +1,38 @@
+{
+ "conta": "sync2-1796110274976@…",
+ "etapas": {
+  "A_entra": true,
+  "A_grava": {
+   "contato": "contact_1796110283705_g59u0",
+   "tarefa": "task_1796110283717_13ax7",
+   "membro": "member_1796110283730"
+  },
+  "B_entra": true,
+  "B_apaga": "task_1796110283717_13ax7",
+  "A_entra_de_novo": true
+ },
+ "verificacoes": {
+  "1_servidor_recebeu_contato": true,
+  "1_servidor_recebeu_tarefa": true,
+  "1_servidor_recebeu_membro": true,
+  "2_B_armazenamento_contato": true,
+  "2_B_armazenamento_tarefa": true,
+  "2_B_armazenamento_membro": true,
+  "2_B_tela_modulo_contato": true,
+  "2_B_tela_modulo_tarefa": true,
+  "2_B_tela_modulo_membro": true,
+  "2_B_tela_html_contato": true,
+  "2_B_tela_html_tarefa": true,
+  "2_B_tela_html_membro": true,
+  "3_servidor_sem_a_tarefa": true,
+  "4_A_tarefa_apagada_nao_volta": true,
+  "4_A_contato_continua": true,
+  "4_A_membro_continua": true,
+  "4_A_tela_sem_a_tarefa": true
+ },
+ "chamadas_sync": {
+  "A": 17,
+  "B": 12
+ },
+ "resultado": "OK (17 verificações)"
+}

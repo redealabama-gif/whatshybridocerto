@@ -10,12 +10,17 @@
 const express = require('express');
 const router = express.Router();
 const { SmartBotIAService } = require('../ai/services/SmartBotIAService');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 const { aiLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 
 // SEGURANÇA: Aplicar autenticação em TODAS as rotas deste router
 router.use(authenticate);
+// E2-4: estado ÚNICO para todas as contas (contexto, sessões, intenções, filas,
+// avaliações, limites; e /reset apaga tudo de todos) e chamadas ao LLM sem
+// trava de plano. Nenhum cliente usa estas rotas: ficam só para o admin do
+// serviço. Para abrir a clientes, cada rota precisa antes ganhar dono.
+router.use(authorize('admin'));
 // FIX HIGH: aiLimiter previne financial DoS — endpoints invocam LLMs/sentiment LLM calls
 router.use(aiLimiter);
 

@@ -136,15 +136,24 @@ inject('../../src/utils/uuid-wrapper', {
   v4: () => `uuid-${++uuidCounter}`,
   uuidv4: () => `uuid-${uuidCounter}`,
 });
+// Espelha a API de preço real (o passo zero-dep do CI roda sem node_modules e
+// não carrega o módulo de verdade, que usa axios). Os valores reais são
+// conferidos em tests/integration/webhook-valor-plano-e-ciclo.spec.js e
+// tests/unit/precos-coerentes.spec.js.
+const PRECOS_MP = { starter: 49.9, pro: 99.9, business: 299.9 };
 inject('../../src/services/MercadoPagoService', {
-  PLAN_PRICES: { starter: 49.9, pro: 99.9 },
+  PLAN_PRICES: PRECOS_MP,
+  MESES_COBRADOS_NO_ANUAL: 10,
+  precoDoPlano: (plano, ciclo = 'monthly') =>
+    Number((PRECOS_MP[plano] * (ciclo === 'annual' ? 10 : 1)).toFixed(2)),
   validateWebhookSignature: () => state.signatureValid,
   getPreapproval: async () => state.preapprovalResult,
   getAuthorizedPayment: async () => state.authPaymentResult,
   getPayment: async () => state.paymentResult,
 });
 inject('../../src/services/TokenService', {
-  TOKEN_PACKAGES: { pkg_small: { tokens: 10000 } },
+  // mesmo formato dos pacotes reais: o cliente compra respostas (E1-3)
+  TOKEN_PACKAGES: { pkg_small: { tokens: 384000, respostas: 200 } },
   credit: (...args) => state.tokenCredits.push(args),
   resetMonthlyForPlan: (...args) => state.tokenResets.push(args),
 });
@@ -193,6 +202,12 @@ console.log('\n=== Webhook SaaS — ativação + idempotência (caminho do dinhe
   log(validatePaymentAmount('pro', 99.9).valid === true, 'pro cheio (99,90) → válido');
   log(validatePaymentAmount('pro', 0.01, 'USD').valid === true, 'moeda != BRL → validação pulada (válido)');
   log(validatePaymentAmount('agency', 1).valid === true, 'plano não mapeado → não bloqueia (válido, só alerta)');
+  // E1-4: faixa derivada do preço do plano E do ciclo (antes: só starter/pro, só mensal)
+  log(validatePaymentAmount('starter', 499, 'BRL', 'annual').valid === true, 'starter ANUAL pago cheio (499) → válido');
+  log(validatePaymentAmount('pro', 999, 'BRL', 'annual').valid === true, 'pro ANUAL pago cheio (999) → válido');
+  log(validatePaymentAmount('business', 299.9).valid === true, 'business cheio (299,90) → válido');
+  log(validatePaymentAmount('business', 0.01).valid === false, 'business por R$ 0,01 → inválido (antes passava: não mapeado)');
+  log(validatePaymentAmount('starter', 49.9, 'BRL', 'annual').valid === false, 'anual pago pelo preço do MENSAL → inválido');
 
   // ─── B) ativação REJEITA subpagamento (não ativa, não fatura, alerta) ─
   reset();
@@ -406,6 +421,9 @@ console.log('\n=== Webhook SaaS — ativação + idempotência (caminho do dinhe
   log(state.tokenCredits.length === 1, 'tokenpkg aprovado → credita tokens');
   log(state.invoiceInserts.length === 1, 'tokenpkg aprovado → cria invoice');
   log(state.events.some(e => e.name === 'tokens.topup_confirmed'), 'tokenpkg aprovado → emite tokens.topup_confirmed');
+  const topup = state.events.find(e => e.name === 'tokens.topup_confirmed');
+  log(!!topup && topup.payload.respostas_added === 200 && topup.payload.tokens_added === 384000,
+    'tokens.topup_confirmed leva as respostas compradas (o e-mail mostra respostas, não tokens)');
 
   // H13 — tokenpkg já creditado (idempotência) → não credita de novo
   reset();

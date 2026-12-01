@@ -211,24 +211,10 @@
 
     async function createTask(chatId, title) {
         try {
-            const result = await chrome.storage.local.get('whl_tasks_v2');
-            const tasks = result.whl_tasks_v2 || {};
-            
-            const taskId = `task_${Date.now()}`;
-            tasks[taskId] = {
-                id: taskId,
-                title,
-                contactId: chatId,
-                type: 'follow_up',
-                priority: 'medium',
-                completed: false,
-                createdAt: new Date().toISOString()
-            };
-            
-            await chrome.storage.local.set({ whl_tasks_v2: tasks });
-            
+            const tarefa = await gravarTarefa(chatId, { title });
+
             if (window.EventBus) {
-                window.EventBus.emit('tasks:task_created', tasks[taskId]);
+                window.EventBus.emit('tasks:task_created', tarefa);
             }
         } catch (error) {
             console.error('[QuickActions] Erro ao criar tarefa:', error);
@@ -237,32 +223,56 @@
 
     async function setFollowUp(chatId, delay) {
         const dueDate = new Date(Date.now() + delay);
-        
+
         try {
-            const result = await chrome.storage.local.get('whl_tasks_v2');
-            const tasks = result.whl_tasks_v2 || {};
-            
-            const taskId = `task_${Date.now()}`;
-            tasks[taskId] = {
-                id: taskId,
+            const tarefa = await gravarTarefa(chatId, {
                 title: `Follow-up programado`,
-                contactId: chatId,
-                type: 'follow_up',
-                priority: 'medium',
-                dueDate: dueDate.toISOString(),
-                completed: false,
-                createdAt: new Date().toISOString()
-            };
-            
-            await chrome.storage.local.set({ whl_tasks_v2: tasks });
+                dueDate: dueDate.toISOString()
+            });
             showToast(`Follow-up agendado para ${dueDate.toLocaleString('pt-BR')}`, 'success');
-            
+
             if (window.EventBus) {
-                window.EventBus.emit('tasks:task_created', tasks[taskId]);
+                window.EventBus.emit('tasks:task_created', tarefa);
             }
         } catch (error) {
             console.error('[QuickActions] Erro ao criar follow-up:', error);
         }
+    }
+
+    // E3-9: whl_tasks_v2 é a LISTA da tela de Tarefas (modules/tasks.js).
+    // Antes, isto lia `|| {}` e gravava um mapa: sobre a lista, tasks[id] = …
+    // vira propriedade que a gravação descarta — a tarefa sumia. Aceita o mapa
+    // das versões antigas (vira lista) e grava no formato da tela, com os
+    // campos que o marcador no chat também usa (contactId, completed).
+    async function gravarTarefa(chatId, dados) {
+        const result = await chrome.storage.local.get('whl_tasks_v2');
+        const atual = result.whl_tasks_v2;
+        const lista = Array.isArray(atual)
+            ? atual
+            : (atual && typeof atual === 'object' ? Object.values(atual) : []);
+        const agora = new Date().toISOString();
+        const tarefa = {
+            id: `task_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+            title: dados.title,
+            description: '',
+            type: 'follow_up',
+            priority: 'medium',
+            status: 'pending',
+            contactPhone: String(chatId || '').replace(/@[cg]\.us$/, '') || null,
+            contactName: null,
+            contactId: chatId,
+            completed: false,
+            dueDate: dados.dueDate || null,
+            reminderDate: null,
+            reminderShown: false,
+            tags: [],
+            createdAt: agora,
+            updatedAt: agora,
+            completedAt: null
+        };
+        lista.push(tarefa);
+        await chrome.storage.local.set({ whl_tasks_v2: lista });
+        return tarefa;
     }
 
     async function setLabel(chatId, labelId) {

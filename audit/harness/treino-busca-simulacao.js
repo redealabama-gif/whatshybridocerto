@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Tela de TREINAMENTO da extensão — campo de busca e simulação (aprovar resposta).
+ * Tela de TREINAMENTO da extensão — sem o campo de busca e com a simulação
+ * (aprovar resposta).
  *
  * Extensão real no Chromium + backend de teste (audit/harness/start-backend.sh,
  * provedor de IA falso). Cadastra pela tela 2 FAQs, 2 produtos e 2 exemplos e:
- *  - busca digitada na aba que abre primeiro (Simulação), sem acento;
- *  - busca na aba FAQs; troca de aba e volta (a busca continua valendo?);
- *  - limpa a busca (tudo volta);
+ *  - E4-1: o campo de busca saiu (pedido do dono, 30/11) — nada dele na tela,
+ *    nenhum erro de script, e cada aba mostra a lista inteira;
  *  - simulação: envia uma mensagem, aprova a resposta da IA e confere se ela
  *    vira exemplo na lista "Exemplos" e no servidor (o que a IA usa), sem
  *    precisar de outro botão.
@@ -116,61 +116,35 @@ async function http(method, url, body, token) {
   await tr.waitForTimeout(300);
 
   const visiveis = (sel) => tr.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => el.offsetParent !== null).map((el) => el.innerText.replace(/\s+/g, ' ').trim().slice(0, 80)), sel);
-  const abaAtiva = () => tr.evaluate(() => document.querySelector('.tab-btn.active')?.dataset.tab || null);
-  const buscar = async (texto) => { await tr.fill('#searchInput', texto); await tr.waitForTimeout(500); };
 
-  // ── 1) Busca digitada na aba Simulação (a que abre primeiro), sem acento ──
-  await buscar('horario');
+  // ── 1) E4-1: a busca saiu da tela, sem deixar nada para trás ─────────────
   {
-    const aba = await abaAtiva();
-    const faqs = await visiveis('.faq-card');
-    const exemplos = await visiveis('.example-card');
-    if (OUT) await tr.screenshot({ path: path.join(OUT, '1-busca-na-simulacao.png') });
-    const achou = faqs.some((t) => /horário de funcionamento/i.test(t)) || exemplos.some((t) => /sábado/i.test(t));
-    registrar('busca "horario" digitada na aba Simulação mostra resultado', achou,
-      `aba=${aba} FAQs visíveis=${JSON.stringify(faqs)} exemplos visíveis=${JSON.stringify(exemplos)}`);
+    const resto = await tr.evaluate(() => ({
+      campo: !!document.getElementById('searchInput'),
+      caixa: !!document.querySelector('.search-box, .search-icon, .header-center'),
+      contadores: document.querySelectorAll('.search-count').length,
+      app: typeof app.handleSearch,
+      cabecalho: [...document.querySelectorAll('.training-header > *')].map((e) => e.className),
+    }));
+    registrar('o campo de busca não existe mais na tela (nem caixa, ícone ou contadores)',
+      !resto.campo && !resto.caixa && resto.contadores === 0 && resto.app === 'undefined',
+      JSON.stringify(resto));
   }
 
-  // ── 2) Busca na aba FAQs ──────────────────────────────────────────────────
-  await buscar('');
-  await tr.click('[data-tab="faqs"]');
-  await buscar('cartão');
+  // ── 2) Cada aba mostra a lista inteira (nada mais filtra) ─────────────────
   {
-    const faqs = await visiveis('.faq-card');
-    registrar('busca "cartão" na aba FAQs filtra', faqs.length === 1 && /cartão/.test(faqs[0]), JSON.stringify(faqs));
-  }
-  // ── 3) Sem acento na aba FAQs ─────────────────────────────────────────────
-  await buscar('cartao');
-  {
-    const faqs = await visiveis('.faq-card');
-    registrar('busca sem acento ("cartao") acha "cartão"', faqs.length === 1 && /cartão/.test(faqs[0]), JSON.stringify(faqs));
-  }
-  // ── 4) Troca de aba com a busca preenchida ────────────────────────────────
-  await buscar('cartão');
-  await tr.click('[data-tab="products"]');
-  await tr.waitForTimeout(300);
-  const produtosComBusca = await visiveis('.product-card');
-  await tr.click('[data-tab="faqs"]');
-  await tr.waitForTimeout(300);
-  {
-    const faqs = await visiveis('.faq-card');
-    registrar('ao voltar para FAQs a busca continua valendo', faqs.length === 1, `busca="${await tr.inputValue('#searchInput')}" FAQs visíveis=${JSON.stringify(faqs)}`);
-    registrar('produtos sem "cartão" ficam de fora enquanto a busca está preenchida', produtosComBusca.length === 0, `produtos visíveis=${JSON.stringify(produtosComBusca)}`);
-  }
-  // ── 5) Busca por produto e por preço de exemplo ───────────────────────────
-  await tr.click('[data-tab="products"]');
-  await buscar('limpeza');
-  {
-    const produtos = await visiveis('.product-card');
-    registrar('busca "limpeza" na aba Produtos filtra', produtos.length === 1 && /Limpeza/.test(produtos[0]), JSON.stringify(produtos));
-  }
-  // ── 6) Limpar a busca devolve tudo ────────────────────────────────────────
-  await buscar('');
-  {
-    const produtos = await visiveis('.product-card');
+    const contagem = {};
+    for (const [aba, sel] of [['examples', '.example-card'], ['faqs', '.faq-card'], ['products', '.product-card']]) {
+      await tr.click(`[data-tab="${aba}"]`); await tr.waitForTimeout(300);
+      contagem[aba] = (await visiveis(sel)).length;
+    }
+    await tr.click('[data-tab="simulation"]'); await tr.waitForTimeout(300);
     await tr.click('[data-tab="faqs"]'); await tr.waitForTimeout(300);
-    const faqs = await visiveis('.faq-card');
-    registrar('limpar a busca mostra tudo de novo', produtos.length === 2 && faqs.length === 2, `produtos=${produtos.length} FAQs=${faqs.length}`);
+    const faqsDeNovo = (await visiveis('.faq-card')).length;
+    if (OUT) await tr.screenshot({ path: path.join(OUT, '1-sem-busca.png') });
+    registrar('cada aba mostra a lista inteira, também depois de trocar de aba',
+      contagem.examples === 2 && contagem.faqs === 2 && contagem.products === 2 && faqsDeNovo === 2,
+      `${JSON.stringify(contagem)} FAQs de novo=${faqsDeNovo}`);
   }
 
   // ── 7) Simulação: aprovar a resposta já basta ─────────────────────────────
