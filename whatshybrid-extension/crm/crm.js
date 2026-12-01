@@ -151,15 +151,25 @@
 
     async function saveData() {
         try {
+            // E3-7: grava os campos desta página SOBRE o que já está guardado.
+            // whl_crm_v2 também tem as atividades (modules/crm.js) e
+            // whl_labels_v2 as preferências de labels.js — antes, salvar aqui
+            // apagava os dois. Os carimbos (lastSync, lastUpdated) são
+            // renovados: é por eles que o painel reconhece uma gravação nova.
+            const atual = await chrome.storage.local.get([STORAGE_KEY, LABELS_KEY]);
             await chrome.storage.local.set({
                 [STORAGE_KEY]: {
+                    ...(atual[STORAGE_KEY] || {}),
                     contacts: state.contacts,
                     deals: state.deals,
-                    pipeline: state.pipeline
+                    pipeline: state.pipeline,
+                    lastSync: new Date().toISOString()
                 },
                 [LABELS_KEY]: {
+                    ...(atual[LABELS_KEY] || {}),
                     labels: state.labels,
-                    contactLabels: state.contactLabels
+                    contactLabels: state.contactLabels,
+                    lastUpdated: Date.now()
                 }
             });
             console.log('[CRM] 💾 Dados salvos localmente');
@@ -202,13 +212,31 @@
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         if (data?.success && data.data) {
-            // Backend é fonte da verdade — mescla resposta para refletir merges remotos.
-            state.contacts = data.data.contacts || state.contacts;
-            state.deals = data.data.deals || state.deals;
+            // E3-7: contatos e negócios do servidor NÃO substituem os daqui — lá
+            // fica uma cópia parcial (sem observações e empresa, e que nunca
+            // apaga). Entre computadores o CRM viaja pelo DataSyncManager.
             if (data.data.pipeline) state.pipeline = data.data.pipeline;
             if (data.data.labels) state.labels = data.data.labels;
             if (data.data.contactLabels) state.contactLabels = data.data.contactLabels;
         }
+    }
+
+    // E3-7: o que é apagado aqui é apagado na cópia do servidor também.
+    async function apagarNoServidor(caminhos) {
+        try {
+            const stored = await new Promise(r => chrome.storage.local.get(
+                ['whl_backend_url', 'backend_url', 'whl_backend_config', 'whl_auth_token', 'backend_token'], r
+            ));
+            const backendUrl = stored.whl_backend_url || stored.backend_url || stored.whl_backend_config?.url;
+            const token = stored.whl_auth_token || stored.backend_token || stored.whl_backend_config?.token;
+            if (!backendUrl || !token) return;
+            for (const caminho of caminhos) {
+                await fetch(`${backendUrl}${caminho}`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                }).catch(() => {});
+            }
+        } catch (_) { /* sem bloquear a tela */ }
     }
 
     // ============================================
@@ -640,24 +668,32 @@
         if (!currentEditingContact) return;
         
         if (!confirm('Tem certeza que deseja excluir este contato?')) return;
-        
+
+        const contactId = currentEditingContact.id;
         const phone = currentEditingContact.phone;
         const phoneClean = String(phone).replace(/\D/g, '');
-        
-        state.contacts = state.contacts.filter(c => c.id !== currentEditingContact.id);
-        state.deals = state.deals.filter(d => d.contactId !== currentEditingContact.id);
-        
+        const dealsDoContato = state.deals.filter(d => d.contactId === contactId).map(d => d.id);
+
+        state.contacts = state.contacts.filter(c => c.id !== contactId);
+        state.deals = state.deals.filter(d => d.contactId !== contactId);
+
         // Remover labels associadas
         delete state.contactLabels[phone];
         delete state.contactLabels[phoneClean];
-        
+
         await saveData();
+        // E3-7: apaga também a cópia do servidor (a rota de sincronização só
+        // insere/atualiza). Sem bloquear a tela.
+        apagarNoServidor([
+            `/api/v1/contacts/${encodeURIComponent(contactId)}`,
+            ...dealsDoContato.map(d => `/api/v1/crm/deals/${encodeURIComponent(d)}`)
+        ]);
         closeModal();
         renderKanban();
         updateStats();
-        
+
         showToast('success', 'Contato excluído');
-        console.log('[CRM] Contato excluído:', currentEditingContact.id);
+        console.log('[CRM] Contato excluído:', contactId);
     }
 
     function editContact(contactId) {
