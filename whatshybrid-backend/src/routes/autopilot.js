@@ -10,7 +10,7 @@
 const express = require('express');
 const router = express.Router();
 const { AutoPilotService } = require('../ai/services/AutoPilotService');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 const { checkSubscription } = require('../middleware/subscription');
 const logger = require('../utils/logger');
 
@@ -37,6 +37,21 @@ const getService = async () => {
   return service;
 };
 
+// E2-3: toda rota com :sessionId só alcança sessão do próprio usuário. Antes,
+// qualquer conta lia, iniciava, pausava, apagava e mexia na lista negra/branca
+// da sessão de outra; sessão alheia agora responde como inexistente.
+router.param('sessionId', async (req, res, next, sessionId) => {
+  try {
+    const session = (await getService()).getSession(sessionId);
+    if (!session || session.userId !== req.userId) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+    next();
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // ============================================================
 // SESSÕES
 // ============================================================
@@ -44,7 +59,10 @@ const getService = async () => {
 // Criar nova sessão
 router.post('/sessions', async (req, res) => {
   try {
-    const { userId, config } = req.body;
+    const { config } = req.body;
+    // E2-3: sempre o usuário do token — o userId do corpo criava sessão em
+    // nome de outra conta.
+    const userId = req.userId;
     // FIX v8.0.5: validação defensiva — userId tem que ser string razoável
     if (!userId || typeof userId !== 'string' || userId.length > 200) {
       return res.status(400).json({ error: 'userId is required and must be a string (max 200 chars)' });
@@ -65,6 +83,10 @@ router.get('/sessions/user/:userId', async (req, res) => {
     // FIX v8.0.5: rejeita userId malformado
     if (!req.params.userId || req.params.userId.length > 200) {
       return res.status(400).json({ error: 'invalid userId' });
+    }
+    // E2-3: só as próprias sessões.
+    if (req.params.userId !== req.userId) {
+      return res.status(404).json({ error: 'Session not found' });
     }
     const sessions = (await getService()).getUserSessions(req.params.userId);
     res.json({ sessions: sessions.map(s => ({ ...s, blacklist: Array.from(s.blacklist), whitelist: Array.from(s.whitelist) })) });
@@ -302,7 +324,9 @@ router.get('/templates', async (req, res) => {
 // ============================================================
 
 // Limpar sessões antigas
-router.post('/cleanup', async (req, res) => {
+// E2-3: manutenção de TODAS as sessões — só o admin do serviço. Antes qualquer
+// conta limpava as sessões encerradas das outras (maxAgeMs: 0).
+router.post('/cleanup', authorize('admin'), async (req, res) => {
   try {
     const { maxAgeMs } = req.body;
     const cleaned = (await getService()).cleanupOldSessions(maxAgeMs);
