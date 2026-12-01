@@ -17,6 +17,7 @@ const { authenticate } = require('../middleware/auth');
 // e cada router.<verb>(path, undefined, ...) crashava no boot.
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const logger = require('../utils/logger');
+const { merge3 } = require('../utils/merge3');
 
 // Aplicar autenticação a todas as rotas
 router.use(authenticate);
@@ -276,7 +277,7 @@ router.delete('/:module/all', asyncHandler(async (req, res) => {
 router.post('/:module', asyncHandler(async (req, res) => {
   const userId = req.user.id;
   const { module } = req.params;
-  const { data, lastSync, timestamp } = req.body;
+  const { data, lastSync, timestamp, base } = req.body;
   
   if (!data) {
     throw new AppError('Dados não fornecidos', 400);
@@ -300,7 +301,12 @@ router.post('/:module', asyncHandler(async (req, res) => {
       
       try {
         const backendData = JSON.parse(existing.data);
-        mergedData = mergeData(backendData, data);
+        // E3-3: com a "base" (o dado da última vez que este computador e o
+        // servidor concordaram), junta em três vias: exclusões propagam e as
+        // mudanças dos dois lados ficam. Sem base (extensão antiga), a junção
+        // antiga — que fazia o apagado voltar e o objeto de um lado engolir o
+        // do outro.
+        mergedData = base !== undefined ? merge3(base, data, backendData) : mergeData(backendData, data);
       } catch (e) {
         logger.warn('[SyncRoutes] Erro ao mesclar dados:', e);
         mergedData = data;

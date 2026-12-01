@@ -320,6 +320,83 @@
   }
 
   // ============================================
+  // E3-3: JUNÇÃO EM TRÊS VIAS
+  // ============================================
+  // A "base" de cada módulo é o dado da última vez que este computador e o
+  // servidor concordaram. Com ela dá para saber o que CADA lado mudou: o que só
+  // um lado apagou sai (antes voltava), e o que os dois acrescentaram ou
+  // editaram em itens diferentes fica (antes um lado engolia o outro).
+  // Mesma regra de whatshybrid-backend/src/utils/merge3.js — mudou lá, mude aqui.
+  const baseKey = (moduleName) => `whl_sync_base_${moduleName}`;
+
+  async function readBase(moduleName) {
+    const result = await chrome.storage.local.get(baseKey(moduleName));
+    return result[baseKey(moduleName)];
+  }
+
+  async function writeBase(moduleName, data) {
+    await chrome.storage.local.set({ [baseKey(moduleName)]: data });
+  }
+
+  const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+  function deepEqual(a, b) {
+    if (a === b) return true;
+    if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
+    const ka = Object.keys(a);
+    const kb = Object.keys(b);
+    return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepEqual(a[k], b[k]));
+  }
+
+  function itemKey(item) {
+    if (item === null || typeof item !== 'object') return `v:${JSON.stringify(item)}`;
+    for (const field of ['id', 'key', 'trigger', 'chatId', 'phone']) {
+      if (item[field] !== undefined && item[field] !== null && item[field] !== '') return `${field}:${item[field]}`;
+    }
+    return `j:${JSON.stringify(item)}`;
+  }
+
+  function byKey(list) {
+    const map = new Map();
+    for (const item of list || []) map.set(itemKey(item), item);
+    return map;
+  }
+
+  function merge3(base, mine, theirs) {
+    if (deepEqual(mine, base)) return theirs;
+    if (deepEqual(theirs, base)) return mine;
+    if (deepEqual(mine, theirs)) return mine;
+    if (mine === undefined) return theirs; // apagar × editar: a edição fica
+    if (theirs === undefined) return mine;
+    if (Array.isArray(mine) && Array.isArray(theirs) && (base === undefined || Array.isArray(base))) {
+      const B = byKey(base);
+      const M = byKey(mine);
+      const T = byKey(theirs);
+      const order = [...T.keys(), ...[...M.keys()].filter((k) => !T.has(k))];
+      const out = [];
+      for (const k of order) {
+        const r = merge3(B.get(k), M.get(k), T.get(k));
+        if (r !== undefined) out.push(r);
+      }
+      return out;
+    }
+    if (isPlainObject(mine) && isPlainObject(theirs) && (base === undefined || isPlainObject(base))) {
+      const b = base || {};
+      const out = {};
+      for (const k of new Set([...Object.keys(theirs), ...Object.keys(mine), ...Object.keys(b)])) {
+        const r = merge3(b[k], mine[k], theirs[k]);
+        if (r !== undefined) out[k] = r;
+      }
+      return out;
+    }
+    return mine;
+  }
+
+  const sanitizeAny = (d) => (Array.isArray(d) ? sanitizeArray(d) : isPlainObject(d) ? sanitizeObject(d) : d);
+
+  // ============================================
   // LISTENER DE MUDANÇAS LOCAIS
   // ============================================
   function setupStorageListener() {
@@ -432,11 +509,16 @@
       }
 
       // Preparar payload
+      // E3-3: a base vai junto para o servidor juntar em três vias se outro
+      // computador tiver enviado antes. Sem base (1ª vez), o servidor usa a
+      // junção antiga.
+      const base = await readBase(moduleName);
       const payload = {
         module: moduleName,
         data: localData,
         lastSync: state.lastSync[moduleName] || 0,
-        timestamp: Date.now()
+        timestamp: Date.now(),
+        ...(base !== undefined ? { base } : {})
       };
 
       // Enviar para backend
@@ -453,9 +535,17 @@
         // Remover das pendentes
         state.pendingChanges.delete(moduleName);
 
-        // Se backend retornou dados mais recentes, mesclar
+        // E3-3: houve conflito → o servidor já juntou (com as mudanças deste
+        // computador dentro) e devolve o resultado. Ele vira o dado local —
+        // juntando com o que porventura mudou aqui durante o envio — e a nova
+        // base. Sem conflito, o que foi enviado é o que o servidor guardou.
         if (response.data && response.mergeNeeded) {
-          await mergeBackendData(moduleName, moduleConfig.localKey, response.data);
+          const fromServer = sanitizeAny(response.data);
+          const current = (await chrome.storage.local.get(moduleConfig.localKey))[moduleConfig.localKey];
+          await chrome.storage.local.set({ [moduleConfig.localKey]: merge3(localData, current, fromServer) });
+          await writeBase(moduleName, fromServer);
+        } else {
+          await writeBase(moduleName, localData);
         }
 
         console.log(`[DataSyncManager] ✅ ${moduleName} sincronizado`);
@@ -532,6 +622,7 @@
       });
 
       if (response.success && response.modules) {
+        const pushAfterRestore = [];
         for (const [backendName, backendInfo] of Object.entries(response.modules)) {
           // E3-2: o /status devolve o módulo pelo nome que o SERVIDOR conhece —
           // o fim do endpoint (crm_labels, templates) —, não pela chave deste
@@ -556,13 +647,29 @@
             );
 
             if (dataResponse.success && dataResponse.data) {
-              await mergeBackendData(moduleName, moduleConfig.localKey, dataResponse.data);
+              // E3-3: com base, junta em três vias — o que este computador
+              // mudou desde a última sincronização fica, o que o outro apagou
+              // sai. Sem base (1ª vez neste computador), a junção antiga, que
+              // não deduz exclusões. Se ficou aqui algo que o servidor não
+              // tem, envia em seguida.
+              const fromServer = sanitizeAny(dataResponse.data);
+              const base = await readBase(moduleName);
+              if (base !== undefined) {
+                const current = (await chrome.storage.local.get(moduleConfig.localKey))[moduleConfig.localKey];
+                await chrome.storage.local.set({ [moduleConfig.localKey]: merge3(base, current, fromServer) });
+              } else {
+                await mergeBackendData(moduleName, moduleConfig.localKey, fromServer);
+              }
+              await writeBase(moduleName, fromServer);
               state.lastSync[moduleName] = Date.now();
+              const merged = (await chrome.storage.local.get(moduleConfig.localKey))[moduleConfig.localKey];
+              if (!deepEqual(merged, fromServer)) pushAfterRestore.push(moduleName);
             }
           }
         }
 
         await saveSyncState();
+        for (const moduleName of pushAfterRestore) await syncModule(moduleName);
       }
     } catch (e) {
       console.warn('[DataSyncManager] Erro ao restaurar do backend:', e);
@@ -623,11 +730,14 @@
             }
           }
         }
-        // Atualiza timestamp para o maior
-        merged.updatedAt = Math.max(
+        // Atualiza timestamp para o maior — só se algum lado tinha um. E3-3:
+        // em mapas sem timestamp (whl_tasks_v2 é { [id]: tarefa }), isto
+        // criava uma "tarefa" chamada updatedAt.
+        const newestTs = Math.max(
           getItemTimestamp(localItem),
           getItemTimestamp(sanitizedBackend)
         );
+        if (newestTs) merged.updatedAt = newestTs;
         return merged;
         
       case CONFLICT_STRATEGIES.LATEST_WINS:

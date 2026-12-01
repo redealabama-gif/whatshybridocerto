@@ -10,7 +10,10 @@
  * quick-commands.js, team-system.js, smartbot-autopilot-v2.js).
  *
  * Para cada um dos 7 módulos obrigatórios:
- *   1. ida e volta: o que A grava, B recebe igual.
+ *   1. ida e volta: o que A grava, B recebe igual;
+ *   2. exclusão: o que A apaga não volta (nem em A nem em B);
+ *   3. adições simultâneas: A e B acrescentam coisas diferentes — as duas ficam;
+ *   4. edições simultâneas em itens diferentes — as duas ficam.
  */
 const fs = require('fs');
 const path = require('path');
@@ -209,7 +212,7 @@ const MODULOS = {
   autopilot_config: {
     chave: 'whl_autopilot_config',
     base: () => ({ enabled: false, cfg_1: 'manha' }),
-    ids: (d) => Object.keys(d).filter((k) => k.startsWith('cfg_')),
+    ids: (d) => Object.keys(d).filter((k) => k !== 'enabled'), // toda chave de configuração
     tirar: (d, id) => {
       const c = { ...d };
       delete c[id];
@@ -268,5 +271,60 @@ describe('1. ida e volta: o que A grava, B recebe igual', () => {
   test.each(NOMES)('%s', async (modulo) => {
     const { A, B, m } = await parDeComputadores(modulo);
     expect(B.ler(m.chave)).toEqual(A.ler(m.chave));
+  });
+});
+
+describe('2. exclusão: o que A apaga não volta', () => {
+  test.each(NOMES)('%s', async (modulo) => {
+    const { A, B, m } = await parDeComputadores(modulo);
+    const alvo = m.ids(A.ler(m.chave))[0];
+    // A apaga e envia; B, que ainda tem o item, mexe em outra coisa e envia
+    A.gravar(m.chave, m.tirar(A.ler(m.chave), alvo));
+    await A.enviar(modulo);
+    B.gravar(m.chave, m.por(B.ler(m.chave), `novo_b_${n}`));
+    await B.enviar(modulo);
+    await A.receber();
+    await B.receber();
+    expect(m.ids(A.ler(m.chave))).not.toContain(alvo);
+    expect(m.ids(B.ler(m.chave))).not.toContain(alvo);
+  });
+});
+
+describe('3. adições simultâneas: o que A e B acrescentam fica', () => {
+  test.each(NOMES)('%s', async (modulo) => {
+    const { A, B, m } = await parDeComputadores(modulo);
+    const deA = `novo_a_${n}`;
+    const deB = `novo_b_${n}`;
+    A.gravar(m.chave, m.por(A.ler(m.chave), deA));
+    B.gravar(m.chave, m.por(B.ler(m.chave), deB));
+    await A.enviar(modulo);
+    await B.enviar(modulo);
+    await A.receber();
+    await B.receber();
+    for (const p of [A, B]) {
+      expect(m.ids(p.ler(m.chave))).toEqual(expect.arrayContaining([deA, deB]));
+    }
+  });
+});
+
+describe('4. edições simultâneas em itens diferentes: as duas ficam', () => {
+  test.each(NOMES.filter((k) => MODULOS[k].editar))('%s', async (modulo) => {
+    const { A, B, m } = await parDeComputadores(modulo);
+    // um segundo item em comum, para cada lado editar um
+    const segundo = `item2_${n}`;
+    A.gravar(m.chave, m.por(A.ler(m.chave), segundo));
+    await A.enviar(modulo);
+    await B.receber();
+    const [primeiro] = m.ids(A.ler(m.chave));
+    A.gravar(m.chave, m.editar(A.ler(m.chave), primeiro, 'editado em A'));
+    B.gravar(m.chave, m.editar(B.ler(m.chave), segundo, 'editado em B'));
+    await A.enviar(modulo);
+    await B.enviar(modulo);
+    await A.receber();
+    await B.receber();
+    for (const p of [A, B]) {
+      expect(m.valor(p.ler(m.chave), primeiro)).toBe('editado em A');
+      expect(m.valor(p.ler(m.chave), segundo)).toBe('editado em B');
+    }
   });
 });
