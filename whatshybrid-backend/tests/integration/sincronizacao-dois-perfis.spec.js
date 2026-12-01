@@ -183,13 +183,33 @@ const MODULOS = {
     valor: (d, id) => (d[id] || {}).title,
   },
   labels: {
+    // labels.js, crm.js, crm/crm.js e label-button-injector.js gravam um OBJETO:
+    // { labels, contactLabels, settings, lastUpdated } (labels.js carimba
+    // lastUpdated a cada gravação).
     chave: 'whl_labels_v2',
-    base: () => [{ id: 'label_1', name: 'VIP', color: '#f00' }],
-    ids: (d) => d.map((l) => l.id),
-    tirar: (d, id) => d.filter((l) => l.id !== id),
-    por: (d, id) => [...d, { id, name: `Etiqueta ${id}`, color: '#00f' }],
-    editar: (d, id, valor) => d.map((l) => (l.id === id ? { ...l, name: valor } : l)),
-    valor: (d, id) => (d.find((l) => l.id === id) || {}).name,
+    base: () => ({
+      labels: [{ id: 'label_1', name: 'VIP', color: '#f00', icon: '⭐' }],
+      contactLabels: { '5511911110000@c.us': ['label_1'] },
+      settings: { showInChatList: true, showColors: true, showIcons: true },
+      lastUpdated: Date.now() + n++,
+    }),
+    ids: (d) => d.labels.map((l) => l.id),
+    tirar: (d, id) => ({
+      ...d,
+      labels: d.labels.filter((l) => l.id !== id),
+      lastUpdated: Date.now() + n++,
+    }),
+    por: (d, id) => ({
+      ...d,
+      labels: [...d.labels, { id, name: `Etiqueta ${id}`, color: '#00f', icon: '🏷️' }],
+      lastUpdated: Date.now() + n++,
+    }),
+    editar: (d, id, valor) => ({
+      ...d,
+      labels: d.labels.map((l) => (l.id === id ? { ...l, name: valor } : l)),
+      lastUpdated: Date.now() + n++,
+    }),
+    valor: (d, id) => (d.labels.find((l) => l.id === id) || {}).name,
   },
   quick_replies: {
     // quick-commands.js: { trigger, text, category, emoji } — sem id
