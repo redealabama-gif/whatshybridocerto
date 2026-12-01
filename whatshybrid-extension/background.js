@@ -824,7 +824,10 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 // usuário só precisa trocar se rodar o backend em outra porta.
 async function initDefaultConfig() {
   const DEFAULT_CONFIG = {
-    whl_backend_url: 'http://localhost:3000',
+    // LGP-01b: o mesmo padrão do constants/endpoints.js (importado no topo):
+    // instalada pela loja → servidor de produção; sem compactar → localhost.
+    // Antes era SEMPRE localhost, e crm/tarefas/assinatura leem esta chave.
+    whl_backend_url: globalThis.WHL_ENDPOINTS?.BACKEND_DEFAULT || 'http://localhost:3000',
     whl_auto_sync_enabled: true
   };
   try {
