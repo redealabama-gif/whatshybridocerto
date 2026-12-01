@@ -652,22 +652,23 @@
             if (dataResponse.success && dataResponse.data) {
               // E3-3: com base, junta em três vias — o que este computador
               // mudou desde a última sincronização fica, o que o outro apagou
-              // sai. Sem base (1ª vez neste computador), a junção antiga, que
-              // não deduz exclusões. Se ficou aqui algo que o servidor não
-              // tem, envia em seguida.
+              // sai. E3-5: sem base (1ª sincronização depois de atualizar, ou
+              // computador novo), une tudo — nada some; no mesmo campo, vale o
+              // servidor (não dá para saber quem mudou). A junção antiga
+              // trocava a lista inteira de contatos (CRM) e de membros (equipe)
+              // pela do servidor. Se ficou aqui algo que o servidor não tem,
+              // envia em seguida.
               const fromServer = sanitizeAny(dataResponse.data);
               const base = await readBase(moduleName);
-              if (base !== undefined) {
-                const current = (await chrome.storage.local.get(moduleConfig.localKey))[moduleConfig.localKey];
-                await chrome.storage.local.set({ [moduleConfig.localKey]: merge3(base, current, fromServer) });
-              } else {
-                await mergeBackendData(moduleName, moduleConfig.localKey, fromServer);
-              }
+              const current = (await chrome.storage.local.get(moduleConfig.localKey))[moduleConfig.localKey];
+              const merged = base !== undefined
+                ? merge3(base, current, fromServer)
+                : merge3(undefined, fromServer, current);
+              await chrome.storage.local.set({ [moduleConfig.localKey]: merged });
               await writeBase(moduleName, fromServer);
               // E3-4: a versão do servidor (com o relógio daqui adiantado, o
               // próximo /status parecia "mais velho" e nada mais descia).
               state.lastSync[moduleName] = dataResponse.lastModified || backendLastSync || Date.now();
-              const merged = (await chrome.storage.local.get(moduleConfig.localKey))[moduleConfig.localKey];
               if (!deepEqual(merged, fromServer)) pushAfterRestore.push(moduleName);
             }
           }
@@ -678,162 +679,6 @@
       }
     } catch (e) {
       console.warn('[DataSyncManager] Erro ao restaurar do backend:', e);
-    }
-  }
-
-  // ============================================
-  // ESTRATÉGIAS DE RESOLUÇÃO DE CONFLITOS
-  // ============================================
-  const CONFLICT_STRATEGIES = {
-    LATEST_WINS: 'latest_wins',      // O mais recente vence (padrão)
-    LOCAL_WINS: 'local_wins',        // Local sempre vence
-    BACKEND_WINS: 'backend_wins',    // Backend sempre vence
-    MERGE_FIELDS: 'merge_fields'     // Mescla campos individuais
-  };
-  
-  /**
-   * Obtém o timestamp mais confiável de um item
-   */
-  function getItemTimestamp(item) {
-    if (!item) return 0;
-    return item.updatedAt || item.updated_at || item.modifiedAt || item.modified_at || 
-           item.lastModified || item.last_modified || item.createdAt || item.created_at || 
-           item.timestamp || 0;
-  }
-  
-  /**
-   * Resolve conflito entre dois itens
-   * @param {Object} localItem - Item local
-   * @param {Object} backendItem - Item do backend
-   * @param {string} strategy - Estratégia de resolução
-   * @returns {Object} - Item resolvido
-   */
-  function resolveItemConflict(localItem, backendItem, strategy = CONFLICT_STRATEGIES.LATEST_WINS) {
-    if (!localItem) return backendItem;
-    if (!backendItem) return localItem;
-    
-    switch (strategy) {
-      case CONFLICT_STRATEGIES.LOCAL_WINS:
-        return localItem;
-        
-      case CONFLICT_STRATEGIES.BACKEND_WINS:
-        return backendItem;
-        
-      case CONFLICT_STRATEGIES.MERGE_FIELDS:
-        // SECURITY FIX P0-022: Sanitize backend data before merging to prevent Prototype Pollution
-        const sanitizedBackend = sanitizeObject(backendItem);
-
-        // Mescla campos, preferindo valores não-nulos do backend
-        const merged = { ...localItem };
-        for (const [key, value] of Object.entries(sanitizedBackend)) {
-          if (value !== null && value !== undefined) {
-            // Se ambos têm o campo, usa o mais recente
-            const localTs = getItemTimestamp(localItem);
-            const backendTs = getItemTimestamp(sanitizedBackend);
-            if (backendTs >= localTs) {
-              merged[key] = value;
-            }
-          }
-        }
-        // Atualiza timestamp para o maior — só se algum lado tinha um. E3-3:
-        // em mapas sem timestamp (whl_tasks_v2 é { [id]: tarefa }), isto
-        // criava uma "tarefa" chamada updatedAt.
-        const newestTs = Math.max(
-          getItemTimestamp(localItem),
-          getItemTimestamp(sanitizedBackend)
-        );
-        if (newestTs) merged.updatedAt = newestTs;
-        return merged;
-        
-      case CONFLICT_STRATEGIES.LATEST_WINS:
-      default:
-        const localTimestamp = getItemTimestamp(localItem);
-        const backendTimestamp = getItemTimestamp(backendItem);
-        return backendTimestamp >= localTimestamp ? backendItem : localItem;
-    }
-  }
-
-  // ============================================
-  // MESCLAR DADOS DO BACKEND
-  // ============================================
-  async function mergeBackendData(moduleName, localKey, backendData, strategy = CONFLICT_STRATEGIES.LATEST_WINS) {
-    try {
-      // SECURITY FIX P0-021: Sanitize backend data before merging
-      const sanitizedBackendData = Array.isArray(backendData)
-        ? sanitizeArray(backendData)
-        : sanitizeObject(backendData);
-
-      // Obter dados locais
-      const result = await chrome.storage.local.get(localKey);
-      const localData = result[localKey];
-
-      let mergedData;
-      let conflictsResolved = 0;
-
-      if (Array.isArray(sanitizedBackendData)) {
-        // Para arrays, mesclar por ID com resolução de conflitos
-        const localArray = Array.isArray(localData) ? localData : [];
-        const backendArray = Array.isArray(sanitizedBackendData) ? sanitizedBackendData : [];
-        
-        const merged = new Map();
-        const conflicts = [];
-        
-        // Primeiro, adicionar itens locais
-        for (const item of localArray) {
-          const id = item.id || item.key || item.chatId || JSON.stringify(item);
-          merged.set(id, { source: 'local', item });
-        }
-        
-        // Depois, verificar itens do backend
-        for (const item of backendArray) {
-          const id = item.id || item.key || item.chatId || JSON.stringify(item);
-          const existing = merged.get(id);
-          
-          if (existing) {
-            // Conflito: item existe em ambos
-            const resolved = resolveItemConflict(existing.item, item, strategy);
-            merged.set(id, { source: 'resolved', item: resolved });
-            conflictsResolved++;
-            conflicts.push({ id, localTs: getItemTimestamp(existing.item), backendTs: getItemTimestamp(item) });
-          } else {
-            merged.set(id, { source: 'backend', item });
-          }
-        }
-        
-        mergedData = Array.from(merged.values()).map(entry => entry.item);
-        
-        if (conflicts.length > 0) {
-          console.log(`[DataSyncManager] ⚖️ ${moduleName}: ${conflictsResolved} conflitos resolvidos com estratégia '${strategy}'`);
-        }
-        
-      } else if (typeof sanitizedBackendData === 'object' && sanitizedBackendData !== null) {
-        // Para objetos, usar resolução de conflitos por campo
-        if (localData && typeof localData === 'object') {
-          mergedData = resolveItemConflict(localData, sanitizedBackendData, CONFLICT_STRATEGIES.MERGE_FIELDS);
-        } else {
-          mergedData = sanitizedBackendData;
-        }
-      } else {
-        // Para valores primitivos, usar backend (mais recente)
-        mergedData = sanitizedBackendData;
-      }
-
-      // Salvar dados mesclados
-      await chrome.storage.local.set({ [localKey]: mergedData });
-      
-      console.log(`[DataSyncManager] ✅ ${moduleName} mesclado com dados do backend (${conflictsResolved} conflitos resolvidos)`);
-
-      // Emitir evento de conflitos resolvidos
-      if (conflictsResolved > 0 && window.EventBus) {
-        window.EventBus.emit('dataSync:conflictsResolved', { 
-          module: moduleName, 
-          count: conflictsResolved,
-          strategy 
-        });
-      }
-
-    } catch (e) {
-      console.error(`[DataSyncManager] Erro ao mesclar ${moduleName}:`, e);
     }
   }
 

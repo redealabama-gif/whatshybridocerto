@@ -310,10 +310,13 @@ router.post('/:module', asyncHandler(async (req, res) => {
         const backendData = JSON.parse(existing.data);
         // E3-3: com a "base" (o dado da última vez que este computador e o
         // servidor concordaram), junta em três vias: exclusões propagam e as
-        // mudanças dos dois lados ficam. Sem base (extensão antiga), a junção
-        // antiga — que fazia o apagado voltar e o objeto de um lado engolir o
-        // do outro.
-        mergedData = base !== undefined ? merge3(base, data, backendData) : mergeData(backendData, data);
+        // mudanças dos dois lados ficam. E3-5: sem base (extensão antiga, ou
+        // 1ª sincronização depois de atualizar), une tudo — nada some; no
+        // mesmo campo, vale o que já estava aqui (um computador desatualizado
+        // não desfaz o que os outros gravaram). A junção antiga
+        // ({ ...servidor, ...cliente }) trocava a lista inteira de contatos
+        // (CRM) e de membros (equipe) pela do cliente.
+        mergedData = base !== undefined ? merge3(base, data, backendData) : merge3(undefined, backendData, data);
       } catch (e) {
         logger.warn('[SyncRoutes] Erro ao mesclar dados:', e);
         mergedData = data;
@@ -382,43 +385,5 @@ router.delete('/:module/:itemId', asyncHandler(async (req, res) => {
     message: 'Item deletado'
   });
 }));
-
-// ============================================
-// HELPER: Mesclar dados
-// ============================================
-function mergeData(backendData, clientData) {
-  // Se ambos são arrays, mesclar por ID
-  if (Array.isArray(backendData) && Array.isArray(clientData)) {
-    const merged = new Map();
-    
-    // Adicionar itens do backend
-    for (const item of backendData) {
-      const id = item.id || item.key || JSON.stringify(item);
-      merged.set(id, item);
-    }
-    
-    // Adicionar/atualizar com itens do cliente
-    for (const item of clientData) {
-      const id = item.id || item.key || JSON.stringify(item);
-      const existing = merged.get(id);
-      
-      // Se não existe ou o cliente tem versão mais recente, usar do cliente
-      if (!existing || 
-          (item.updatedAt && existing.updatedAt && item.updatedAt > existing.updatedAt)) {
-        merged.set(id, item);
-      }
-    }
-    
-    return Array.from(merged.values());
-  }
-  
-  // Se são objetos, mesclar propriedades
-  if (typeof backendData === 'object' && typeof clientData === 'object') {
-    return { ...backendData, ...clientData };
-  }
-  
-  // Caso contrário, usar dados do cliente
-  return clientData;
-}
 
 module.exports = router;

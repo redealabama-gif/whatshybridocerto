@@ -101,6 +101,21 @@ const CASOS = [
     ],
   ],
   ['sem base (1ª vez): junta sem deduzir exclusão', undefined, { a: 1 }, { b: 2 }, { b: 2, a: 1 }],
+  // E3-5: sem base, quem chama passa o SERVIDOR como "meu" — vale no mesmo campo
+  [
+    'sem base: no mesmo campo vale o 1º lado (o servidor)',
+    undefined,
+    { x: 'servidor' },
+    { x: 'local' },
+    { x: 'servidor' },
+  ],
+  [
+    'sem base: lista dentro de objeto (contatos do CRM) se une',
+    undefined,
+    { contacts: [{ id: 1 }, { id: 3 }] },
+    { contacts: [{ id: 1 }, { id: 2 }] },
+    { contacts: [{ id: 1 }, { id: 2 }, { id: 3 }] },
+  ],
 ];
 
 describe.each([

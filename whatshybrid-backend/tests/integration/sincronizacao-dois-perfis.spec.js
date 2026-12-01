@@ -15,7 +15,9 @@
  *   3. adições simultâneas: A e B acrescentam coisas diferentes — as duas ficam;
  *   4. edições simultâneas em itens diferentes — as duas ficam;
  *   5. (E3-4) relógio de um computador adiantado não perde nem esconde dado;
- *   6. (E3-4) duas gravações no mesmo milissegundo do servidor ainda são conflito.
+ *   6. (E3-4) duas gravações no mesmo milissegundo do servidor ainda são conflito;
+ *   7. (E3-5) atualização: o dado local de antes da versão nova (sem "base")
+ *      não se perde na 1ª sincronização — recebendo primeiro ou enviando primeiro.
  */
 const fs = require('fs');
 const path = require('path');
@@ -250,8 +252,8 @@ const MODULOS = {
   },
 };
 
-/** A e B começam com o mesmo dado sincronizado (A grava, B recebe). */
-async function parDeComputadores(modulo, { relogioA = 0, relogioB = 0 } = {}) {
+/** Uma conta nova; devolve o token. */
+function contaNova() {
   n += 1;
   const user = `user-sync-${n}`;
   const ws = `ws-sync-${n}`;
@@ -263,10 +265,15 @@ async function parDeComputadores(modulo, { relogioA = 0, relogioB = 0 } = {}) {
     "INSERT INTO workspaces (id, name, owner_id, plan, subscription_status) VALUES (?, 'x', ?, 'pro', 'active')",
     [ws, user]
   );
-  const token = jwt.sign({ userId: user }, process.env.JWT_SECRET, {
+  return jwt.sign({ userId: user }, process.env.JWT_SECRET, {
     algorithm: 'HS256',
     expiresIn: '1h',
   });
+}
+
+/** A e B começam com o mesmo dado sincronizado (A grava, B recebe). */
+async function parDeComputadores(modulo, { relogioA = 0, relogioB = 0 } = {}) {
+  const token = contaNova();
   const A = perfil(token, relogioA);
   const B = perfil(token, relogioB);
   const m = MODULOS[modulo];
@@ -395,4 +402,37 @@ describe('6. duas gravações no mesmo milissegundo do servidor ainda são confl
       parado.mockRestore();
     }
   });
+});
+
+describe('7. atualização: dado local de antes da versão nova não se perde (1ª sincronização, sem base)', () => {
+  /**
+   * B já está na versão nova e sincronizou um item que só ele tem. A acabou de
+   * atualizar: tem no navegador um item que só ele tem e nenhuma "base" (a
+   * versão antiga não guardava). Os dois itens têm de sobreviver nos dois.
+   */
+  async function cenario(modulo, aPrimeiro) {
+    const token = contaNova();
+    const m = MODULOS[modulo];
+    const deB = `remoto_b_${n}`;
+    const deA = `local_a_${n}`;
+    const B = perfil(token);
+    B.gravar(m.chave, m.por(m.base(), deB));
+    await B.enviar(modulo);
+    const A = perfil(token);
+    A.gravar(m.chave, m.por(m.base(), deA));
+    await aPrimeiro(A, modulo);
+    await A.receber();
+    await B.receber();
+    for (const p of [A, B]) {
+      expect(m.ids(p.ler(m.chave))).toEqual(expect.arrayContaining([deA, deB]));
+    }
+  }
+
+  test.each(NOMES)('%s — A recebe primeiro (início da extensão)', (modulo) =>
+    cenario(modulo, (A) => A.receber())
+  );
+
+  test.each(NOMES)('%s — A envia primeiro (servidor fora do ar no início)', (modulo) =>
+    cenario(modulo, (A, mod) => A.enviar(mod))
+  );
 });
