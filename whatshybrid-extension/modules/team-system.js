@@ -127,6 +127,18 @@
     }
   }
 
+  // E3-10: a restauração traz membros e vínculos gravados no outro computador
+  // — entram no estado (antes, a próxima gravação daqui os apagava). Quem está
+  // usando ESTE computador (currentUser) não muda no meio da sessão.
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
+      const novo = changes[STORAGE_KEY].newValue;
+      if (!novo || typeof novo !== 'object') return;
+      state = { ...state, ...novo, currentUser: state.currentUser, initialized: state.initialized };
+    });
+  }
+
   // ============================================================
   // GERENCIAMENTO DE USUÁRIOS
   // ============================================================

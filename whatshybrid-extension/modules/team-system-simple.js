@@ -44,6 +44,19 @@
     }
   }
 
+  // E3-10: a restauração traz a equipe cadastrada no outro computador — entra
+  // no estado e na lista do painel (antes, o próximo cadastro daqui a apagava).
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
+      const novo = changes[STORAGE_KEY].newValue;
+      if (!novo || typeof novo !== 'object') return;
+      state = { ...state, ...novo };
+      if (typeof window.renderTeamMembersList === 'function') window.renderTeamMembersList();
+      if (typeof window.renderTeamStats === 'function') window.renderTeamStats();
+    });
+  }
+
   // ============================================
   // GERENCIAMENTO DE MEMBROS
   // ============================================

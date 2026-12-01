@@ -101,6 +101,21 @@
       }));
   }
 
+  // E3-10: o que chega por outro caminho — a restauração do DataSyncManager
+  // (aba do WhatsApp, com o que o outro computador gravou) ou as ações
+  // rápidas — entra no estado e na tela. Sem isto, a tela não mostrava e a
+  // próxima gravação daqui apagava (e a junção em três vias levava essa
+  // "exclusão" aos outros computadores).
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
+      state.tasks = comoLista(changes[STORAGE_KEY].newValue);
+      if (state.initialized && typeof window.renderModuleViews === 'function') {
+        window.renderModuleViews();
+      }
+    });
+  }
+
   async function saveToLocalStorage() {
     return new Promise(resolve => {
       chrome.storage.local.set({
