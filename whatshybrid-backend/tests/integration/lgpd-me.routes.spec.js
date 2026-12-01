@@ -122,10 +122,11 @@ describe('POST /me/delete-account — direito de exclusão', () => {
     expect(ws.subscription_status).toBe('cancelled');
     expect(ws.auto_renew_enabled).toBe(0);
 
-    // PII de contatos anonimizada
-    const c = database.get('SELECT name, phone FROM contacts WHERE id = ?', [`contact-${A.ws}`]);
-    expect(c.name).toBe('anônimo');
-    expect(c.phone).toBe('');
+    // PII de contatos: o contato sai inteiro (E3-1 — antes só nome e telefone
+    // eram trocados e e-mail, etiquetas e campos personalizados ficavam).
+    // O resto da conta é conferido em exclusao-de-conta-lgpd.spec.js.
+    const c = database.get('SELECT id FROM contacts WHERE id = ?', [`contact-${A.ws}`]);
+    expect(c).toBeFalsy();
 
     // refresh tokens revogados
     const rt = database.get('SELECT COUNT(*) AS n FROM refresh_tokens WHERE user_id = ?', [A.user]);
