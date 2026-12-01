@@ -809,8 +809,16 @@ async function handleMercadoPagoWebhook(req, res) {
     // sustenta a margem do plano seria furado.
     if (cicloDaCompra === 'annual') {
       try {
-        const fim = new Date();
+        let fim = new Date();
         fim.setUTCMonth(fim.getUTCMonth() + 12);
+        // E1-6: o fim é o vencimento da fatura DESTE pagamento (12 meses desde
+        // o E1-5). Com "agora + 12 meses", cada reaviso do mesmo pagamento pelo
+        // MP empurrava o fim do período anual para a frente.
+        const fatura = db.get(
+          `SELECT period_end FROM billing_invoices WHERE provider = 'mercadopago' AND provider_ref = ?`,
+          [String(paymentId)]
+        );
+        if (fatura && fatura.period_end) fim = new Date(fatura.period_end);
         db.run(
           `UPDATE workspaces
               SET billing_cycle = 'annual', annual_period_end = ?, updated_at = CURRENT_TIMESTAMP
@@ -826,7 +834,10 @@ async function handleMercadoPagoWebhook(req, res) {
     // v8.4.0 — concede tokens iniciais do plano
     try {
       const tokenService = require('../services/TokenService');
-      tokenService.resetMonthlyForPlan(workspaceId, plan);
+      // E1-6: chave por pagamento. Sem ela, o reaviso do MESMO pagamento
+      // zerava o consumo do mês (cota cheia de novo); pagamento novo (outro
+      // id) continua renovando.
+      tokenService.resetMonthlyForPlan(workspaceId, plan, { invoice_id: `payment:${paymentId}` });
     } catch (e) {
       logger.error(`[WebhookSaaS] Falha ao conceder tokens do plano:`, e.message);
     }
