@@ -69,7 +69,7 @@
     // dueDate) — prazo, contato e lembrete sumiam a cada abertura.
     await new Promise(resolve => {
       chrome.storage.local.get([STORAGE_KEY], result => {
-        state.tasks = result[STORAGE_KEY] || [];
+        state.tasks = comoLista(result[STORAGE_KEY]);
         console.log('[Tasks] ℹ️ Dados carregados do navegador');
         resolve();
       });
@@ -82,6 +82,23 @@
     } catch (error) {
       console.warn('[Tasks] ⚠️ Falha ao sincronizar com backend, usando dados locais:', error.message);
     }
+  }
+
+  // E3-9: as ações rápidas do WhatsApp gravavam whl_tasks_v2 como MAPA
+  // { [id]: { contactId, completed, ... } }; aqui é lista — com o mapa, a tela
+  // quebrava (state.tasks.forEach is not a function). Aceita o mapa antigo e
+  // completa status/contato dessas tarefas.
+  function comoLista(salvo) {
+    const lista = Array.isArray(salvo)
+      ? salvo
+      : (salvo && typeof salvo === 'object' ? Object.values(salvo) : []);
+    return lista
+      .filter(t => t && typeof t === 'object')
+      .map(t => ({
+        ...t,
+        status: t.status || (t.completed ? TASK_STATUS.COMPLETED : TASK_STATUS.PENDING),
+        contactPhone: t.contactPhone || (t.contactId ? String(t.contactId).replace(/@[cg]\.us$/, '') : null)
+      }));
   }
 
   async function saveToLocalStorage() {

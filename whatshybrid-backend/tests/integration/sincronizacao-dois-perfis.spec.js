@@ -129,14 +129,23 @@ const contato = (id, nome) => ({
   createdAt: agora(),
   updatedAt: agora(),
 });
+// o formato que modules/tasks.js (a tela de Tarefas, dona da chave) grava
 const tarefa = (id, titulo) => ({
   id,
   title: titulo,
-  contactId: '5511900000000@c.us',
+  description: '',
   type: 'follow_up',
   priority: 'medium',
-  completed: false,
+  status: 'pending',
+  contactPhone: '5511900000000',
+  contactName: null,
+  dueDate: null,
+  reminderDate: null,
+  reminderShown: false,
+  tags: [],
   createdAt: agora(),
+  updatedAt: agora(),
+  completedAt: null,
 });
 
 const MODULOS = {
@@ -170,17 +179,14 @@ const MODULOS = {
     valor: (d, id) => (d.contacts.find((c) => c.id === id) || {}).notes,
   },
   tasks: {
+    // LISTA (modules/tasks.js). As ações rápidas gravavam mapa até a E3-9.
     chave: 'whl_tasks_v2',
-    base: () => ({ task_1: tarefa('task_1', 'Ligar') }),
-    ids: (d) => Object.keys(d),
-    tirar: (d, id) => {
-      const c = { ...d };
-      delete c[id];
-      return c;
-    },
-    por: (d, id) => ({ ...d, [id]: tarefa(id, `Tarefa ${id}`) }),
-    editar: (d, id, valor) => ({ ...d, [id]: { ...d[id], title: valor } }),
-    valor: (d, id) => (d[id] || {}).title,
+    base: () => [tarefa('task_1', 'Ligar')],
+    ids: (d) => d.map((t) => t.id),
+    tirar: (d, id) => d.filter((t) => t.id !== id),
+    por: (d, id) => [...d, tarefa(id, `Tarefa ${id}`)],
+    editar: (d, id, valor) => d.map((t) => (t.id === id ? { ...t, title: valor } : t)),
+    valor: (d, id) => (d.find((t) => t.id === id) || {}).title,
   },
   labels: {
     // labels.js, crm.js, crm/crm.js e label-button-injector.js gravam um OBJETO:
