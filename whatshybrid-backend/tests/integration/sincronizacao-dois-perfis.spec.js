@@ -1,0 +1,272 @@
+/**
+ * E3-2 — Sincronização entre dois computadores, com o formato REAL de cada
+ * módulo obrigatório.
+ *
+ * Os testes de persistência anteriores (audit/harness/persistencia-*) sobem e
+ * baixam dado sintético por HTTP. Este roda o data-sync-manager.js DA EXTENSÃO
+ * (o arquivo real) em dois contextos isolados — "perfil A" e "perfil B", cada
+ * um com o seu chrome.storage — contra as rotas reais de /api/v1/sync, e usa
+ * os dados no formato que cada módulo grava (crm.js, quick-actions-injector.js,
+ * quick-commands.js, team-system.js, smartbot-autopilot-v2.js).
+ *
+ * Para cada um dos 7 módulos obrigatórios:
+ *   1. ida e volta: o que A grava, B recebe igual.
+ */
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const request = require('supertest');
+const jwt = require('jsonwebtoken');
+
+const { ensureDb, buildApp, database, cleanupDb } = require('./helpers/app');
+
+const SRC_DSM = fs.readFileSync(
+  path.resolve(__dirname, '../../../whatshybrid-extension/modules/data-sync-manager.js'),
+  'utf8'
+);
+const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const nada = () => {};
+const silencioso = { log: nada, info: nada, warn: nada, error: nada, debug: nada };
+
+let app;
+let n = 0;
+
+/** Um "computador": o data-sync-manager.js real com o próprio chrome.storage. */
+function perfil(token) {
+  const armazenamento = {};
+  const chrome = {
+    storage: {
+      local: {
+        get: async (k) => {
+          const chaves = Array.isArray(k) ? k : typeof k === 'string' ? [k] : Object.keys(k || {});
+          const out = {};
+          for (const c of chaves) if (c in armazenamento) out[c] = clone(armazenamento[c]);
+          return out;
+        },
+        set: async (obj) => {
+          for (const [c, v] of Object.entries(obj)) armazenamento[c] = clone(v);
+        },
+        remove: async (k) => {
+          for (const c of [].concat(k)) delete armazenamento[c];
+        },
+      },
+      onChanged: { addListener: nada },
+    },
+    runtime: { sendMessage: async () => ({}) },
+  };
+  const window = {
+    addEventListener: nada,
+    EventBus: { on: nada, once: nada, emit: nada },
+    BackendClient: {
+      isConnected: () => true,
+      request: async (caminho, opts = {}) => {
+        let r = request(app)
+          [(opts.method || 'GET').toLowerCase()](caminho)
+          .set('Authorization', `Bearer ${token}`);
+        if (opts.body) r = r.send(opts.body);
+        return (await r).body;
+      },
+    },
+  };
+  const contexto = {
+    window,
+    chrome,
+    // 'loading' e nenhum DOMContentLoaded: o módulo não se inicia sozinho
+    // (sem timers); o teste chama syncModule/restoreFromBackend direto.
+    document: { readyState: 'loading', addEventListener: nada },
+    console: silencioso,
+    setTimeout: () => 0,
+    clearTimeout: nada,
+    setInterval: () => 0,
+    clearInterval: nada,
+  };
+  vm.runInNewContext(SRC_DSM, contexto, { filename: 'data-sync-manager.js' });
+  const dsm = window.DataSyncManager;
+  return {
+    ler: (chave) => clone(armazenamento[chave]),
+    gravar: (chave, valor) => {
+      armazenamento[chave] = clone(valor);
+    },
+    enviar: (modulo) => dsm.syncModule(modulo),
+    receber: () => dsm.restoreFromBackend(),
+  };
+}
+
+// ── os 7 módulos, no formato que cada um grava ──────────────────────────────
+const agora = () => new Date(Date.now() + n++).toISOString();
+const contato = (id, nome) => ({
+  id,
+  phone: `5511${id.length}0000000`,
+  name: nome,
+  email: '',
+  company: '',
+  notes: '',
+  tags: [],
+  stage: 'new',
+  source: 'manual',
+  createdAt: agora(),
+  updatedAt: agora(),
+});
+const tarefa = (id, titulo) => ({
+  id,
+  title: titulo,
+  contactId: '5511900000000@c.us',
+  type: 'follow_up',
+  priority: 'medium',
+  completed: false,
+  createdAt: agora(),
+});
+
+const MODULOS = {
+  crm: {
+    chave: 'whl_crm_v2',
+    base: () => ({
+      contacts: [contato('contact_1', 'Ana')],
+      deals: [],
+      activities: [],
+      pipeline: {},
+      lastSync: agora(),
+    }),
+    ids: (d) => d.contacts.map((c) => c.id),
+    tirar: (d, id) => ({
+      ...d,
+      contacts: d.contacts.filter((c) => c.id !== id),
+      lastSync: agora(),
+    }),
+    por: (d, id) => ({
+      ...d,
+      contacts: [...d.contacts, contato(id, `Contato ${id}`)],
+      lastSync: agora(),
+    }),
+    editar: (d, id, valor) => ({
+      ...d,
+      contacts: d.contacts.map((c) =>
+        c.id === id ? { ...c, notes: valor, updatedAt: agora() } : c
+      ),
+      lastSync: agora(),
+    }),
+    valor: (d, id) => (d.contacts.find((c) => c.id === id) || {}).notes,
+  },
+  tasks: {
+    chave: 'whl_tasks_v2',
+    base: () => ({ task_1: tarefa('task_1', 'Ligar') }),
+    ids: (d) => Object.keys(d),
+    tirar: (d, id) => {
+      const c = { ...d };
+      delete c[id];
+      return c;
+    },
+    por: (d, id) => ({ ...d, [id]: tarefa(id, `Tarefa ${id}`) }),
+    editar: (d, id, valor) => ({ ...d, [id]: { ...d[id], title: valor } }),
+    valor: (d, id) => (d[id] || {}).title,
+  },
+  labels: {
+    chave: 'whl_labels_v2',
+    base: () => [{ id: 'label_1', name: 'VIP', color: '#f00' }],
+    ids: (d) => d.map((l) => l.id),
+    tirar: (d, id) => d.filter((l) => l.id !== id),
+    por: (d, id) => [...d, { id, name: `Etiqueta ${id}`, color: '#00f' }],
+    editar: (d, id, valor) => d.map((l) => (l.id === id ? { ...l, name: valor } : l)),
+    valor: (d, id) => (d.find((l) => l.id === id) || {}).name,
+  },
+  quick_replies: {
+    // quick-commands.js: { trigger, text, category, emoji } — sem id
+    chave: 'whl_quick_commands_v1',
+    base: () => [
+      { trigger: 'oi', text: 'Olá! Como posso ajudar?', category: 'geral', emoji: '👋' },
+    ],
+    ids: (d) => d.map((c) => c.trigger),
+    tirar: (d, id) => d.filter((c) => c.trigger !== id),
+    por: (d, id) => [...d, { trigger: id, text: `Resposta ${id}`, category: 'geral', emoji: '💬' }],
+    editar: (d, id, valor) => d.map((c) => (c.trigger === id ? { ...c, text: valor } : c)),
+    valor: (d, id) => (d.find((c) => c.trigger === id) || {}).text,
+  },
+  team: {
+    chave: 'whl_team_system_v1',
+    base: () => ({
+      currentUser: null,
+      members: [{ id: 'm1', name: 'Bia', email: 'bia@example.com', role: 'agent' }],
+      assignments: {},
+      notes: {},
+      statistics: {},
+      initialized: true,
+    }),
+    ids: (d) => d.members.map((m) => m.id),
+    tirar: (d, id) => ({ ...d, members: d.members.filter((m) => m.id !== id) }),
+    por: (d, id) => ({
+      ...d,
+      members: [
+        ...d.members,
+        { id, name: `Pessoa ${id}`, email: `${id}@example.com`, role: 'agent' },
+      ],
+    }),
+    editar: (d, id, valor) => ({
+      ...d,
+      members: d.members.map((m) => (m.id === id ? { ...m, role: valor } : m)),
+    }),
+    valor: (d, id) => (d.members.find((m) => m.id === id) || {}).role,
+  },
+  autopilot_config: {
+    chave: 'whl_autopilot_config',
+    base: () => ({ enabled: false, cfg_1: 'manha' }),
+    ids: (d) => Object.keys(d).filter((k) => k.startsWith('cfg_')),
+    tirar: (d, id) => {
+      const c = { ...d };
+      delete c[id];
+      return c;
+    },
+    por: (d, id) => ({ ...d, [id]: `valor ${id}` }),
+    editar: (d, id, valor) => ({ ...d, [id]: valor }),
+    valor: (d, id) => d[id],
+  },
+  autopilot_blacklist: {
+    chave: 'whl_autopilot_blacklist',
+    base: () => ['5511911110000@c.us'],
+    ids: (d) => d,
+    tirar: (d, id) => d.filter((x) => x !== id),
+    por: (d, id) => [...d, id],
+    editar: null, // lista de ids: não há "editar"
+    valor: null,
+  },
+};
+
+/** A e B começam com o mesmo dado sincronizado (A grava, B recebe). */
+async function parDeComputadores(modulo) {
+  n += 1;
+  const user = `user-sync-${n}`;
+  const ws = `ws-sync-${n}`;
+  database.run(
+    "INSERT INTO users (id, email, password, name, role, status, workspace_id) VALUES (?, ?, 'x', 'x', 'owner', 'active', ?)",
+    [user, `${user}@example.com`, ws]
+  );
+  database.run(
+    "INSERT INTO workspaces (id, name, owner_id, plan, subscription_status) VALUES (?, 'x', ?, 'pro', 'active')",
+    [ws, user]
+  );
+  const token = jwt.sign({ userId: user }, process.env.JWT_SECRET, {
+    algorithm: 'HS256',
+    expiresIn: '1h',
+  });
+  const A = perfil(token);
+  const B = perfil(token);
+  const m = MODULOS[modulo];
+  A.gravar(m.chave, m.base());
+  await A.enviar(modulo);
+  await B.receber();
+  return { A, B, m };
+}
+
+beforeAll(async () => {
+  await ensureDb();
+  app = buildApp({ '/api/v1/sync': require('../../src/routes/sync') });
+});
+afterAll(() => cleanupDb());
+
+const NOMES = Object.keys(MODULOS);
+
+describe('1. ida e volta: o que A grava, B recebe igual', () => {
+  test.each(NOMES)('%s', async (modulo) => {
+    const { A, B, m } = await parDeComputadores(modulo);
+    expect(B.ler(m.chave)).toEqual(A.ler(m.chave));
+  });
+});

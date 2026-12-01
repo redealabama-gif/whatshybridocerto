@@ -532,9 +532,16 @@
       });
 
       if (response.success && response.modules) {
-        for (const [moduleName, backendInfo] of Object.entries(response.modules)) {
-          const moduleConfig = CONFIG.SYNC_MODULES[moduleName];
-          if (!moduleConfig) continue;
+        for (const [backendName, backendInfo] of Object.entries(response.modules)) {
+          // E3-2: o /status devolve o módulo pelo nome que o SERVIDOR conhece —
+          // o fim do endpoint (crm_labels, templates) —, não pela chave deste
+          // mapa (labels, quick_replies). Procurando só pela chave, etiquetas e
+          // respostas rápidas nunca desciam para o segundo computador.
+          const entry = Object.entries(CONFIG.SYNC_MODULES).find(
+            ([name, cfg]) => name === backendName || cfg.endpoint.split('/').pop() === backendName
+          );
+          if (!entry) continue;
+          const [moduleName, moduleConfig] = entry;
 
           const localLastSync = state.lastSync[moduleName] || 0;
           const backendLastSync = backendInfo.lastModified || 0;
