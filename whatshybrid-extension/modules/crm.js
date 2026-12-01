@@ -127,31 +127,13 @@
   }
 
   async function loadData() {
-    return new Promise(async (resolve) => {
-      // Primeiro, tentar carregar do backend
-      try {
-        const response = await syncWithBackend();
-        if (response && response.success) {
-          const data = response.data;
-          state.contacts = data.contacts || [];
-          state.deals = data.deals || [];
-          state.pipeline = data.pipeline || DEFAULT_PIPELINE;
-          state.activities = []; // activities não são sincronizadas com backend por enquanto
-
-          // Salvar local como cache
-          await saveToLocalStorage();
-          console.log('[CRM] ✅ Dados carregados do backend:', {
-            contacts: state.contacts.length,
-            deals: state.deals.length
-          });
-          resolve();
-          return;
-        }
-      } catch (error) {
-        console.warn('[CRM] ⚠️ Falha ao carregar do backend, usando cache local:', error.message);
-      }
-
-      // Fallback: carregar do storage local
+    // E3-6: o que está neste navegador vem PRIMEIRO — é o dado do usuário.
+    // Antes, o painel sincronizava antes de ler o local (enviava a lista
+    // vazia) e adotava a resposta do servidor: na 1ª abertura com o servidor
+    // sem esses contatos, contatos, negócios e atividades sumiam; e, mesmo com
+    // o servidor em dia, observações, empresa e atividades (que o servidor não
+    // guarda) sumiam a cada abertura.
+    await new Promise(resolve => {
       chrome.storage.local.get([STORAGE_KEY], result => {
         if (result[STORAGE_KEY]) {
           state.contacts = result[STORAGE_KEY].contacts || [];
@@ -161,10 +143,18 @@
         } else {
           state.pipeline = DEFAULT_PIPELINE;
         }
-        console.log('[CRM] ℹ️ Dados carregados do cache local');
+        console.log('[CRM] ℹ️ Dados carregados do navegador');
         resolve();
       });
     });
+
+    // Depois, espelha no servidor (sem internet, fica o local).
+    try {
+      await syncWithBackend();
+      console.log('[CRM] ✅ Dados enviados ao servidor');
+    } catch (error) {
+      console.warn('[CRM] ⚠️ Falha ao sincronizar com backend, usando dados locais:', error.message);
+    }
   }
 
   // Fingerprint da última escrita feita por nós. O listener storage.onChanged
@@ -276,9 +266,10 @@
 
         // Mesclar dados do servidor
         if (data.success && data.data) {
-          // Usar dados do servidor como fonte da verdade
-          state.contacts = data.data.contacts || state.contacts;
-          state.deals = data.data.deals || state.deals;
+          // E3-6: contatos e negócios do servidor NÃO substituem os daqui. Lá
+          // fica uma cópia parcial (sem observações, empresa e atividades, e
+          // que nunca apaga) para os recursos do servidor; entre computadores
+          // o CRM viaja inteiro pelo DataSyncManager (junção em três vias).
           if (data.data.pipeline) {
             state.pipeline = data.data.pipeline;
           }
@@ -455,9 +446,32 @@
   }
 
   async function deleteContact(id) {
+    const dealsDoContato = state.deals.filter(d => d.contactId === id).map(d => d.id);
     state.contacts = state.contacts.filter(c => c.id !== id);
     state.deals = state.deals.filter(d => d.contactId !== id);
     await saveData();
+    await apagarNoServidor([
+      `/api/v1/contacts/${encodeURIComponent(id)}`,
+      ...dealsDoContato.map(d => `/api/v1/crm/deals/${encodeURIComponent(d)}`)
+    ]);
+  }
+
+  // E3-6: a cópia do servidor só insere/atualiza — o que é apagado aqui tem de
+  // ser apagado lá também (senão fica no servidor para sempre). Sem internet,
+  // fica para a próxima: aqui o item já saiu e não volta.
+  async function apagarNoServidor(caminhos) {
+    try {
+      const r = await chrome.storage.local.get(['whl_backend_url', 'backend_url', 'whl_backend_config', 'whl_auth_token', 'backend_token']);
+      const backendUrl = r.whl_backend_url || r.backend_url || (r.whl_backend_config && r.whl_backend_config.url);
+      const token = r.whl_auth_token || r.backend_token || (r.whl_backend_config && r.whl_backend_config.token);
+      if (!backendUrl || !token) return;
+      for (const caminho of caminhos) {
+        await fetch(`${backendUrl}${caminho}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${token}` }
+        }).catch(() => {});
+      }
+    } catch (_) { /* best-effort */ }
   }
 
   // ==================== NEGÓCIOS (DEALS) ====================
@@ -545,6 +559,7 @@
   async function deleteDeal(id) {
     state.deals = state.deals.filter(d => d.id !== id);
     await saveData();
+    await apagarNoServidor([`/api/v1/crm/deals/${encodeURIComponent(id)}`]);
   }
 
   // ==================== PIPELINE ====================
