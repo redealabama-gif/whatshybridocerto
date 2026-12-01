@@ -528,8 +528,11 @@
       });
 
       if (response.success) {
-        // Atualizar timestamp de sincronização
-        state.lastSync[moduleName] = Date.now();
+        // Atualizar timestamp de sincronização. E3-4: a versão do SERVIDOR
+        // (lastModified), não o relógio deste computador — o servidor compara
+        // com o last_modified dele; com o relógio daqui adiantado, o conflito
+        // passava despercebido e a gravação do outro computador era apagada.
+        state.lastSync[moduleName] = response.lastModified || Date.now();
         await saveSyncState();
 
         // Remover das pendentes
@@ -661,7 +664,9 @@
                 await mergeBackendData(moduleName, moduleConfig.localKey, fromServer);
               }
               await writeBase(moduleName, fromServer);
-              state.lastSync[moduleName] = Date.now();
+              // E3-4: a versão do servidor (com o relógio daqui adiantado, o
+              // próximo /status parecia "mais velho" e nada mais descia).
+              state.lastSync[moduleName] = dataResponse.lastModified || backendLastSync || Date.now();
               const merged = (await chrome.storage.local.get(moduleConfig.localKey))[moduleConfig.localKey];
               if (!deepEqual(merged, fromServer)) pushAfterRestore.push(moduleName);
             }

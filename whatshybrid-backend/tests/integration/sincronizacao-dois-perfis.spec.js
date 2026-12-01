@@ -13,7 +13,9 @@
  *   1. ida e volta: o que A grava, B recebe igual;
  *   2. exclusão: o que A apaga não volta (nem em A nem em B);
  *   3. adições simultâneas: A e B acrescentam coisas diferentes — as duas ficam;
- *   4. edições simultâneas em itens diferentes — as duas ficam.
+ *   4. edições simultâneas em itens diferentes — as duas ficam;
+ *   5. (E3-4) relógio de um computador adiantado não perde nem esconde dado;
+ *   6. (E3-4) duas gravações no mesmo milissegundo do servidor ainda são conflito.
  */
 const fs = require('fs');
 const path = require('path');
@@ -34,8 +36,22 @@ const silencioso = { log: nada, info: nada, warn: nada, error: nada, debug: nada
 let app;
 let n = 0;
 
+/** Relógio de um computador `desvio` ms à frente (ou atrás) do servidor. */
+function relogioDesviado(desvio) {
+  const Real = Date;
+  return class extends Real {
+    constructor(...args) {
+      if (args.length === 0) super(Real.now() + desvio);
+      else super(...args);
+    }
+    static now() {
+      return Real.now() + desvio;
+    }
+  };
+}
+
 /** Um "computador": o data-sync-manager.js real com o próprio chrome.storage. */
-function perfil(token) {
+function perfil(token, desvio = 0) {
   const armazenamento = {};
   const chrome = {
     storage: {
@@ -82,6 +98,7 @@ function perfil(token) {
     clearTimeout: nada,
     setInterval: () => 0,
     clearInterval: nada,
+    ...(desvio ? { Date: relogioDesviado(desvio) } : {}),
   };
   vm.runInNewContext(SRC_DSM, contexto, { filename: 'data-sync-manager.js' });
   const dsm = window.DataSyncManager;
@@ -234,7 +251,7 @@ const MODULOS = {
 };
 
 /** A e B começam com o mesmo dado sincronizado (A grava, B recebe). */
-async function parDeComputadores(modulo) {
+async function parDeComputadores(modulo, { relogioA = 0, relogioB = 0 } = {}) {
   n += 1;
   const user = `user-sync-${n}`;
   const ws = `ws-sync-${n}`;
@@ -250,8 +267,8 @@ async function parDeComputadores(modulo) {
     algorithm: 'HS256',
     expiresIn: '1h',
   });
-  const A = perfil(token);
-  const B = perfil(token);
+  const A = perfil(token, relogioA);
+  const B = perfil(token, relogioB);
   const m = MODULOS[modulo];
   A.gravar(m.chave, m.base());
   await A.enviar(modulo);
@@ -325,6 +342,57 @@ describe('4. edições simultâneas em itens diferentes: as duas ficam', () => {
     for (const p of [A, B]) {
       expect(m.valor(p.ler(m.chave), primeiro)).toBe('editado em A');
       expect(m.valor(p.ler(m.chave), segundo)).toBe('editado em B');
+    }
+  });
+});
+
+const DEZ_MIN = 10 * 60 * 1000;
+
+describe('5. relógio do computador adiantado não perde nem esconde dado', () => {
+  test.each(NOMES)('%s — A adiantado: o que B acrescentou antes não some', async (modulo) => {
+    const { A, B, m } = await parDeComputadores(modulo, { relogioA: DEZ_MIN });
+    const deA = `novo_a_${n}`;
+    const deB = `novo_b_${n}`;
+    B.gravar(m.chave, m.por(B.ler(m.chave), deB));
+    await B.enviar(modulo);
+    A.gravar(m.chave, m.por(A.ler(m.chave), deA));
+    await A.enviar(modulo);
+    await A.receber();
+    await B.receber();
+    for (const p of [A, B]) {
+      expect(m.ids(p.ler(m.chave))).toEqual(expect.arrayContaining([deA, deB]));
+    }
+  });
+
+  test.each(NOMES)('%s — B adiantado: B recebe o que A acrescentou', async (modulo) => {
+    const { A, B, m } = await parDeComputadores(modulo, { relogioB: DEZ_MIN });
+    const deA = `novo_a_${n}`;
+    A.gravar(m.chave, m.por(A.ler(m.chave), deA));
+    await A.enviar(modulo);
+    await B.receber();
+    expect(m.ids(B.ler(m.chave))).toContain(deA);
+  });
+});
+
+describe('6. duas gravações no mesmo milissegundo do servidor ainda são conflito', () => {
+  test.each(NOMES)('%s', async (modulo) => {
+    // relógio do servidor parado (ou voltando, como num ajuste de NTP)
+    const parado = jest.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      const { A, B, m } = await parDeComputadores(modulo);
+      const deA = `novo_a_${n}`;
+      const deB = `novo_b_${n}`;
+      B.gravar(m.chave, m.por(B.ler(m.chave), deB));
+      await B.enviar(modulo);
+      A.gravar(m.chave, m.por(A.ler(m.chave), deA));
+      await A.enviar(modulo);
+      await A.receber();
+      await B.receber();
+      for (const p of [A, B]) {
+        expect(m.ids(p.ler(m.chave))).toEqual(expect.arrayContaining([deA, deB]));
+      }
+    } finally {
+      parado.mockRestore();
     }
   });
 });

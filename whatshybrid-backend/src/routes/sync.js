@@ -22,6 +22,12 @@ const { merge3 } = require('../utils/merge3');
 // Aplicar autenticação a todas as rotas
 router.use(authenticate);
 
+// E3-4: last_modified é a VERSÃO do registro — a extensão guarda a última que
+// viu e o servidor acusa conflito quando a atual é maior. Por isso ela sempre
+// cresce, mesmo com duas gravações no mesmo milissegundo ou com o relógio do
+// servidor voltando (ajuste de NTP); senão a 2ª gravação apagava a 1ª.
+const proximaVersao = (anterior) => Math.max(Date.now(), (Number(anterior) || 0) + 1);
+
 // ============================================
 // v9.5.5: AI MEMORY EVENTS (Leão pattern)
 // ============================================
@@ -193,15 +199,16 @@ router.post('/import', asyncHandler(async (req, res) => {
   for (const [module, data] of Object.entries(modules)) {
     // Verificar se já existe
     const existing = await db.get(`
-      SELECT id FROM sync_data WHERE user_id = ? AND module = ?
+      SELECT id, last_modified FROM sync_data WHERE user_id = ? AND module = ?
     `, [userId, module]);
 
     if (existing) {
+      const versao = proximaVersao(existing.last_modified);
       await db.run(`
         UPDATE sync_data
         SET data = ?, last_modified = ?, updated_at = ?
         WHERE id = ?
-      `, [JSON.stringify(data), now, now, existing.id]);
+      `, [JSON.stringify(data), versao, versao, existing.id]);
     } else {
       const id = uuidv4();
       await db.run(`
@@ -290,7 +297,7 @@ router.post('/:module', asyncHandler(async (req, res) => {
     WHERE user_id = ? AND module = ?
   `, [userId, module]);
   
-  const now = Date.now();
+  const now = proximaVersao(existing && existing.last_modified);
   let mergeNeeded = false;
   let mergedData = data;
   
@@ -343,7 +350,7 @@ router.delete('/:module/:itemId', asyncHandler(async (req, res) => {
   const { module, itemId } = req.params;
 
   const record = await db.get(`
-    SELECT id, data
+    SELECT id, data, last_modified
     FROM sync_data
     WHERE user_id = ? AND module = ?
   `, [userId, module]);
@@ -358,11 +365,12 @@ router.delete('/:module/:itemId', asyncHandler(async (req, res) => {
     if (Array.isArray(data)) {
       data = data.filter(item => (item.id || item.key) !== itemId);
 
+      const versao = proximaVersao(record.last_modified);
       await db.run(`
         UPDATE sync_data
         SET data = ?, last_modified = ?, updated_at = ?
         WHERE id = ?
-      `, [JSON.stringify(data), Date.now(), Date.now(), record.id]);
+      `, [JSON.stringify(data), versao, versao, record.id]);
     }
   } catch (e) {
     logger.error('[SyncRoutes] Erro ao deletar item:', e);
