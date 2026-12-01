@@ -807,6 +807,7 @@ async function handleMercadoPagoWebhook(req, res) {
     // NÃO vem toda de uma vez — o cron (renovarCotaAnual) libera mês a mês,
     // senão o cliente gastaria 12 meses de IA em um e o teto de custo que
     // sustenta a margem do plano seria furado.
+    let fimDoAnual = null;
     if (cicloDaCompra === 'annual') {
       try {
         let fim = new Date();
@@ -825,6 +826,7 @@ async function handleMercadoPagoWebhook(req, res) {
             WHERE id = ?`,
           [fim.toISOString(), workspaceId]
         );
+        fimDoAnual = fim.toISOString();
         logger.info(`[WebhookSaaS] Assinatura ANUAL ativada: ws=${workspaceId} plan=${plan} até ${fim.toISOString().slice(0, 10)}`);
       } catch (e) {
         logger.error('[WebhookSaaS] Falha ao gravar ciclo anual:', e.message);
@@ -837,7 +839,12 @@ async function handleMercadoPagoWebhook(req, res) {
       // E1-6: chave por pagamento. Sem ela, o reaviso do MESMO pagamento
       // zerava o consumo do mês (cota cheia de novo); pagamento novo (outro
       // id) continua renovando.
-      tokenService.resetMonthlyForPlan(workspaceId, plan, { invoice_id: `payment:${paymentId}` });
+      // E1-7: no anual, a chave é a do mês 0 da assinatura — a mesma que o
+      // cron (renovarCotaAnual) calcula —, senão o cron da madrugada seguinte
+      // dava outra cota no mês do pagamento.
+      const { chaveCotaAnual } = require('../utils/cotaAnual');
+      const chave = fimDoAnual ? chaveCotaAnual(workspaceId, fimDoAnual, 0) : `payment:${paymentId}`;
+      tokenService.resetMonthlyForPlan(workspaceId, plan, { invoice_id: chave });
     } catch (e) {
       logger.error(`[WebhookSaaS] Falha ao conceder tokens do plano:`, e.message);
     }

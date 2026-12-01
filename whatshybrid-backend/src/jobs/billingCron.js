@@ -699,12 +699,14 @@ function notifyTrialsEnding() {
  * A cota continua MENSAL: quem paga 12 meses não recebe 12x de uma vez. É isso
  * que mantém o teto de custo por mês que sustenta a margem do plano.
  *
- * Idempotente por mês: o invoice_id "anual:<workspace>:<AAAA-MM>" faz o
+ * Idempotente por mês DA ASSINATURA: o invoice_id (utils/cotaAnual.js) faz o
  * resetMonthlyForPlan ignorar a segunda chamada do mesmo mês, então rodar o
- * cron duas vezes no mesmo dia não dá cota dobrada.
+ * cron duas vezes no mesmo dia não dá cota dobrada — nem o cron repete a cota
+ * que o webhook deu no pagamento.
  */
 function renovarCotaAnual() {
   const tokenService = require('../services/TokenService');
+  const { mesDaAssinaturaAnual, chaveCotaAnual } = require('../utils/cotaAnual');
   const agora = new Date();
   const competencia = `${agora.getUTCFullYear()}-${String(agora.getUTCMonth() + 1).padStart(2, '0')}`;
   let renovados = 0;
@@ -722,8 +724,17 @@ function renovarCotaAnual() {
       // Período anual vencido: não renova mais. A cobrança de renovação é
       // tratada pelo fluxo normal de assinatura expirada.
       if (ws.annual_period_end && new Date(ws.annual_period_end).getTime() < agora.getTime()) continue;
+      // E1-7: a cota conta pelo mês DA ASSINATURA, com a mesma chave que o
+      // webhook usa no pagamento (mês 0). Pelo mês do calendário eram 14 cotas
+      // para 12 meses pagos. Sem fim gravado (legado): mês do calendário.
+      let chave = `anual:${ws.id}:${competencia}`;
+      if (ws.annual_period_end) {
+        const mes = mesDaAssinaturaAnual(ws.annual_period_end, agora);
+        if (mes < 0 || mes > 11) continue; // ainda não começou / último dia antes da hora do fim
+        chave = chaveCotaAnual(ws.id, ws.annual_period_end, mes);
+      }
       try {
-        tokenService.resetMonthlyForPlan(ws.id, ws.plan, { invoice_id: `anual:${ws.id}:${competencia}` });
+        tokenService.resetMonthlyForPlan(ws.id, ws.plan, { invoice_id: chave });
         renovados++;
       } catch (err) {
         logger.warn(`[BillingCron] cota anual falhou para ${ws.id}: ${err.message}`);
