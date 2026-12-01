@@ -298,9 +298,22 @@ const MODULOS = {
     valor: (d, id) => (d.members.find((m) => m.id === id) || {}).name,
   },
   autopilot_config: {
+    // o snapshot de persistConfig (smartbot-autopilot-v2.js, PERSISTED_KEYS) —
+    // `enabled` nunca é gravado. As chaves reais são fixas: "acrescentar" e
+    // "apagar" aqui usam chaves extras para testar a junção de objeto plano;
+    // "editar" muda as chaves reais.
     chave: 'whl_autopilot_config',
-    base: () => ({ enabled: false, cfg_1: 'manha' }),
-    ids: (d) => Object.keys(d).filter((k) => k !== 'enabled'), // toda chave de configuração
+    base: () => ({
+      SKIP_GROUPS: true,
+      MAX_RESPONSES_PER_HOUR: 30,
+      DELAY_BETWEEN_CHATS: 10000,
+      WORKING_HOURS: { enabled: false, start: 8, end: 22 },
+      minConfidence: 85,
+      minConfidenceLowStakes: 70,
+      requireCopilotMode: true,
+      useConfidenceSystem: true,
+    }),
+    ids: (d) => Object.keys(d),
     tirar: (d, id) => {
       const c = { ...d };
       delete c[id];
