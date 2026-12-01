@@ -29,12 +29,20 @@ let dir;
 let saida = '';
 
 function portaLivre() {
+  // Porta FORA da faixa efêmera do Linux (32768–60999): lá os sockets de
+  // cliente dos outros testes (supertest) também pegam portas e roubavam a que
+  // a sonda acabara de liberar. Cada worker do Jest sorteia na própria faixa, e
+  // a sonda abre no mesmo endereço em que o servidor vai abrir (0.0.0.0).
+  const worker = Number(process.env.JEST_WORKER_ID || 1);
+  const base = 20000 + (worker % 20) * 500;
   return new Promise((resolve) => {
-    const s = net.createServer();
-    s.listen(0, '127.0.0.1', () => {
-      const p = s.address().port;
-      s.close(() => resolve(p));
-    });
+    const tentar = (resta) => {
+      const p = base + Math.floor(Math.random() * 500);
+      const s = net.createServer();
+      s.once('error', () => (resta > 0 ? tentar(resta - 1) : resolve(p)));
+      s.listen(p, '0.0.0.0', () => s.close(() => resolve(p)));
+    };
+    tentar(30);
   });
 }
 
@@ -70,7 +78,7 @@ function pedir(method, caminho, { host = SITE, origin, body } = {}) {
 
 async function esperarNoAr(ms) {
   const fim = Date.now() + ms;
-  while (Date.now() < fim) {
+  while (Date.now() < fim && proc.exitCode === null) {
     try {
       const r = await pedir('GET', '/health', { host: `127.0.0.1:${port}` });
       if (r.status === 200) return;
@@ -82,7 +90,27 @@ async function esperarNoAr(ms) {
   throw new Error(`servidor não subiu:\n${saida.slice(-3000)}`);
 }
 
+// Arquivos de teste em paralelo podem receber do sistema a MESMA porta livre
+// (a sonda a devolve antes de o servidor filho abri-la): com EADDRINUSE, tenta
+// outra porta — e não espera o prazo inteiro com o servidor já morto.
 beforeAll(async () => {
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      await subir();
+      return;
+    } catch (e) {
+      if (tentativa >= 3 || !/EADDRINUSE/.test(e.message)) throw e;
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch (_) {
+        /* ok */
+      }
+      saida = '';
+    }
+  }
+}, 60000);
+
+async function subir() {
   port = await portaLivre();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wh-cors-'));
   proc = spawn(process.execPath, [SERVER], {
@@ -111,7 +139,7 @@ beforeAll(async () => {
     saida += c;
   });
   await esperarNoAr(25000);
-}, 30000);
+}
 
 afterAll(async () => {
   if (proc && proc.exitCode === null) {

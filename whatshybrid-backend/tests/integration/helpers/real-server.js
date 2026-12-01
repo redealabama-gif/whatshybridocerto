@@ -18,16 +18,37 @@ const path = require('path');
 const SERVER = path.join(__dirname, '../../../src/server.js');
 
 function freePort() {
+  // Porta FORA da faixa efêmera do Linux (32768–60999): lá os sockets de
+  // cliente dos outros testes (supertest) também pegam portas e roubavam a que
+  // a sonda acabara de liberar. Cada worker do Jest sorteia na própria faixa, e
+  // a sonda abre no mesmo endereço em que o servidor vai abrir (0.0.0.0).
+  const worker = Number(process.env.JEST_WORKER_ID || 1);
+  const base = 20000 + (worker % 20) * 500;
   return new Promise((resolve) => {
-    const s = net.createServer();
-    s.listen(0, '127.0.0.1', () => {
-      const p = s.address().port;
-      s.close(() => resolve(p));
-    });
+    const tentar = (resta) => {
+      const p = base + Math.floor(Math.random() * 500);
+      const s = net.createServer();
+      s.once('error', () => (resta > 0 ? tentar(resta - 1) : resolve(p)));
+      s.listen(p, '0.0.0.0', () => s.close(() => resolve(p)));
+    };
+    tentar(30);
   });
 }
 
+// Dois arquivos de teste rodando em paralelo (workers do Jest) podem receber
+// do sistema a MESMA porta livre: a sonda fecha a porta e a devolve antes de o
+// servidor filho abri-la. Se o filho morrer com EADDRINUSE, tenta outra porta.
 async function startRealServer(env = {}) {
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      return await subirUmaVez(env);
+    } catch (e) {
+      if (tentativa >= 3 || !/EADDRINUSE/.test(e.message)) throw e;
+    }
+  }
+}
+
+async function subirUmaVez(env) {
   const port = await freePort();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wh-real-'));
   let output = '';
@@ -48,8 +69,12 @@ async function startRealServer(env = {}) {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  proc.stdout.on('data', (c) => { output += c; });
-  proc.stderr.on('data', (c) => { output += c; });
+  proc.stdout.on('data', (c) => {
+    output += c;
+  });
+  proc.stderr.on('data', (c) => {
+    output += c;
+  });
 
   function request(method, pathname, { headers = {}, body } = {}) {
     return new Promise((resolve, reject) => {
@@ -59,15 +84,24 @@ async function startRealServer(env = {}) {
         h['Content-Type'] = 'application/json';
         h['Content-Length'] = Buffer.byteLength(data);
       }
-      const r = http.request({ host: '127.0.0.1', port, method, path: pathname, headers: h }, (res) => {
-        let buf = '';
-        res.on('data', (c) => { buf += c; });
-        res.on('end', () => {
-          let json = null;
-          try { json = JSON.parse(buf); } catch (_) { /* não é JSON */ }
-          resolve({ status: res.statusCode, headers: res.headers, body: json });
-        });
-      });
+      const r = http.request(
+        { host: '127.0.0.1', port, method, path: pathname, headers: h },
+        (res) => {
+          let buf = '';
+          res.on('data', (c) => {
+            buf += c;
+          });
+          res.on('end', () => {
+            let json = null;
+            try {
+              json = JSON.parse(buf);
+            } catch (_) {
+              /* não é JSON */
+            }
+            resolve({ status: res.statusCode, headers: res.headers, body: json });
+          });
+        }
+      );
       r.on('error', reject);
       if (data) r.write(data);
       r.end();
@@ -79,9 +113,16 @@ async function startRealServer(env = {}) {
     try {
       const r = await request('GET', '/health');
       if (r.status === 200) break;
-    } catch (_) { /* ainda subindo */ }
+    } catch (_) {
+      /* ainda subindo */
+    }
     if (Date.now() > deadline || proc.exitCode !== null) {
       proc.kill('SIGKILL');
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch (_) {
+        /* ok */
+      }
       throw new Error(`servidor não subiu:\n${output.slice(-3000)}`);
     }
     await new Promise((r) => setTimeout(r, 200));
@@ -93,7 +134,11 @@ async function startRealServer(env = {}) {
       proc.kill('SIGKILL');
       await exited;
     }
-    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* ok */ }
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch (_) {
+      /* ok */
+    }
   }
 
   return { port, request, stop, output: () => output };
