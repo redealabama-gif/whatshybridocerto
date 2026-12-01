@@ -1,0 +1,38 @@
+{
+ "conta": "sync2-1796110326657@…",
+ "etapas": {
+  "A_entra": true,
+  "A_grava": {
+   "contato": "contact_1796110335722_1c1xh",
+   "tarefa": "task_1796110335743_6bfzc",
+   "membro": "member_1796110335752"
+  },
+  "B_entra": true,
+  "B_apaga": "tarefa não encontrada",
+  "A_entra_de_novo": true
+ },
+ "verificacoes": {
+  "1_servidor_recebeu_contato": true,
+  "1_servidor_recebeu_tarefa": true,
+  "1_servidor_recebeu_membro": false,
+  "2_B_armazenamento_contato": true,
+  "2_B_armazenamento_tarefa": true,
+  "2_B_armazenamento_membro": false,
+  "2_B_tela_modulo_contato": true,
+  "2_B_tela_modulo_tarefa": false,
+  "2_B_tela_modulo_membro": false,
+  "2_B_tela_html_contato": true,
+  "2_B_tela_html_tarefa": false,
+  "2_B_tela_html_membro": false,
+  "3_servidor_sem_a_tarefa": false,
+  "4_A_tarefa_apagada_nao_volta": false,
+  "4_A_contato_continua": true,
+  "4_A_membro_continua": true,
+  "4_A_tela_sem_a_tarefa": false
+ },
+ "chamadas_sync": {
+  "A": 15,
+  "B": 10
+ },
+ "resultado": "FALHOU: 1_servidor_recebeu_membro, 2_B_armazenamento_membro, 2_B_tela_modulo_tarefa, 2_B_tela_modulo_membro, 2_B_tela_html_tarefa, 2_B_tela_html_membro, 3_servidor_sem_a_tarefa, 4_A_tarefa_apagada_nao_volta, 4_A_tela_sem_a_tarefa"
+}

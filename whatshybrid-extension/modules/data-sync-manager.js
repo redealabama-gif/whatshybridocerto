@@ -488,7 +488,12 @@
   // ============================================
   async function syncModule(moduleName) {
     if (state.syncInProgress) {
+      // E3-12: outro módulo está enviando — tenta de novo daqui a pouco. Antes
+      // só "adiava" no log e desistia: gravar duas coisas juntas (contato e
+      // tarefa) deixava a segunda para o ciclo de 1 minuto — ou para a
+      // próxima sessão, se a aba fechasse antes.
       console.log(`[DataSyncManager] ⏳ Sync em andamento, adiando ${moduleName}`);
+      scheduleSync(moduleName);
       return;
     }
 

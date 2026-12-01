@@ -18,7 +18,9 @@
  *   5. (E3-4) relógio de um computador adiantado não perde nem esconde dado;
  *   6. (E3-4) duas gravações no mesmo milissegundo do servidor ainda são conflito;
  *   7. (E3-5) atualização: o dado local de antes da versão nova (sem "base")
- *      não se perde na 1ª sincronização — recebendo primeiro ou enviando primeiro.
+ *      não se perde na 1ª sincronização — recebendo primeiro ou enviando primeiro;
+ *   8. (E3-12) mudanças em módulos diferentes ao mesmo tempo: nenhuma fica
+ *      para trás.
  */
 const fs = require('fs');
 const path = require('path');
@@ -54,7 +56,7 @@ function relogioDesviado(desvio) {
 }
 
 /** Um "computador": o data-sync-manager.js real com o próprio chrome.storage. */
-function perfil(token, desvio = 0) {
+function perfil(token, desvio = 0, { timers = false } = {}) {
   const armazenamento = {};
   const chrome = {
     storage: {
@@ -97,8 +99,9 @@ function perfil(token, desvio = 0) {
     // (sem timers); o teste chama syncModule/restoreFromBackend direto.
     document: { readyState: 'loading', addEventListener: nada },
     console: silencioso,
-    setTimeout: () => 0,
-    clearTimeout: nada,
+    // timers: os agendamentos do módulo rodam (comprimidos a 20 ms)
+    setTimeout: timers ? (fn, ms) => setTimeout(fn, Math.min(ms || 0, 20)) : () => 0,
+    clearTimeout: timers ? (t) => clearTimeout(t) : nada,
     setInterval: () => 0,
     clearInterval: nada,
     ...(desvio ? { Date: relogioDesviado(desvio) } : {}),
@@ -501,4 +504,32 @@ describe('7. atualização: dado local de antes da versão nova não se perde (1
   test.each(NOMES)('%s — A envia primeiro (servidor fora do ar no início)', (modulo) =>
     cenario(modulo, (A, mod) => A.enviar(mod))
   );
+});
+
+describe('8. mudanças em módulos diferentes ao mesmo tempo: nenhuma fica para trás', () => {
+  test.each(NOMES.filter((k) => k !== 'crm'))('crm + %s', async (modulo) => {
+    // a tela grava contato e, no mesmo instante, outro dado: os dois envios
+    // (o debounce de cada módulo) disparam juntos
+    const token = contaNova();
+    const A = perfil(token, 0, { timers: true });
+    const m = MODULOS[modulo];
+    A.gravar(MODULOS.crm.chave, MODULOS.crm.base());
+    A.gravar(m.chave, m.base());
+    await Promise.all([A.enviar('crm'), A.enviar(modulo)]);
+    const servidor =
+      m.chave === 'whl_labels_v2'
+        ? 'crm_labels'
+        : m.chave === 'whl_quick_commands_v1'
+          ? 'templates'
+          : modulo;
+    let dado = null;
+    for (let i = 0; i < 50 && !dado; i++) {
+      const r = await request(app)
+        .get(`/api/v1/sync/${servidor}/download`)
+        .set('Authorization', `Bearer ${token}`);
+      dado = r.body.data;
+      if (!dado) await new Promise((ok) => setTimeout(ok, 20));
+    }
+    expect(dado).toEqual(A.ler(m.chave));
+  });
 });
